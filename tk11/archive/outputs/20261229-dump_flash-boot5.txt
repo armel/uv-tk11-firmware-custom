@@ -1,0 +1,46 @@
+Radio: F4HWN v8.0.0
+  . blank   # not blank   F settings of Fusion   ? cannot be read
+  0x000000  ###############################.
+  0x020000  ................................
+  0x040000  ................................
+  0x060000  ................................
+  0x080000  #...............#######..##.....
+  0x0a0000  #.#.............FFF.............
+  0x0c0000  .....####.......................
+  0x0e0000  ................................
+  0x100000  ................................
+  0x120000  ................................
+  0x140000  ......................#.........
+  0x160000  ....FFFFFFFFFFF.................
+  0x180000  ................................
+  0x1a0000  ................................
+  0x1c0000  ................................
+  0x1e0000  ...............................#
+  Blank sectors, by area:
+  0x000000-0x007fff      0 KB of 32 KB    bootloader
+  0x008000-0x023fff     20 KB of 112 KB   running firmware
+  0x024000-0x07ffff    368 KB of 368 KB   unused, erased by every update
+  0x080000-0x08ffff     60 KB of 64 KB    original firmware: channels
+  0x090000-0x0a0fff     28 KB of 68 KB    original firmware: settings, calibration
+  0x0a1000-0x0affff     56 KB of 60 KB    left alone, next to the factory data
+  0x0b0000-0x0b0fff      0 KB of 4 KB     directory of the settings
+  0x0b1000-0x0b2fff      0 KB of 8 KB     calibration and logo of Fusion
+  0x0b3000-0x0b5fff     12 KB of 12 KB    reserved: multiboot state, workspace
+  0x0b6000-0x0c4fff     60 KB of 60 KB    reserved: assets of slots M, 1, 2, 3, 4
+  0x0c5000-0x0c8fff      0 KB of 16 KB    original firmware: sound
+  0x0c9000-0x0d2fff     40 KB of 40 KB    reserved: RX/TX log, APRS log
+  0x0d3000-0x163fff    576 KB of 580 KB   reserved: slots M, 1, 2, 3, 4
+  0x164000-0x19afff    176 KB of 220 KB   reserved: configs M, 1, 2, 3, 4
+  0x19b000-0x1fbfff    388 KB of 388 KB   reserved: overlay apps
+  0x1fc000-0x1fffff     12 KB of 16 KB    settings of other firmware
+Copying 2048 KB: about a quarter of an hour. The screen may go dark.
+Saved: archive/dumps/tk11-boot5-flash-20261229-044416.bin (2097152 bytes)
+Checked on the computer: 449 of the 449 sectors shown as blank only hold 0xFF
+Number of used bytes: same as the radio says for 512 of 512 sectors
+Not blank, outside the known areas:
+  0x0a2000    77 used bytes  unknown
+  0x0c5000  3893 used bytes  sound
+  0x0c6000  3955 used bytes  sound
+  0x0c7000  4096 used bytes  sound
+  0x0c8000  4096 used bytes  sound
+  0x156000   987 used bytes  start-up logo

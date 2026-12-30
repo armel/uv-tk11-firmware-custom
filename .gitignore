@@ -1,0 +1,18 @@
+*.d
+*.o
+.cache
+compile_commands.json
+.vscode
+.claude
+.agents
+AGENTS.md
+
+/build/
+__pycache__/
+
+.DS_Store
+
+# TK11: Python environment, and what must not be published
+/tk11/flash/.venv/
+/tk11/archive/dumps/
+/tk11/archive/firmware/

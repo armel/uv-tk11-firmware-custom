@@ -1,0 +1,5 @@
+❯ flash/.venv/bin/python archive/analysis/compare_radio.py -p /dev/cu.usbserial-1140 archive/dumps/tk11-flash-20261229-011131.bin
+Radio: F4HWN v8.0.0
+512 sectors counted, 55 compared byte by byte, 2 changed:
+  0x01e000  used bytes 1613 -> 1757, 144 bytes differ  end of the program
+  0x156000  used bytes 987 -> 0, 987 bytes differ

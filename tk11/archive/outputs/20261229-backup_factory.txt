@@ -1,0 +1,5 @@
+flash/.venv/bin/python tools/backup_factory.py -p /dev/cu.usbserial-1140
+Radio: F4HWN v8.0.0
+Reading: 100 %
+Saved: tk11-factory-20261229-002918.bin (69632 bytes, 0x090000 to 0x0a0fff)
+HF intermediate frequency: 21.40000 MHz, plausible (21.4 MHz expected)

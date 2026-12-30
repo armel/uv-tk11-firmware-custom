@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Configs M, 1, 2, 3, 4 on the simulated radio of emulator.py, with the menus SetCfg and CpyCfg.
+
+    tk11/flash/.venv/bin/python tk11/archive/tests/test_multiconfig.py [--full]    (needs Docker and clang)
+
+The power is cut in the middle of the changes of the flash: a part of them, or all with --full.
+"""
+
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+sys.dont_write_bytecode = True
+import test_multiboot as mb
+from common import directory
+from emulator import POWER_CUT, SWITCHED_OFF, build
+
+SECTOR = 0x1000
+VERSION = 0xA160
+START = 3500
+
+
+def keys(at: int, *names) -> list:
+    return [(at + 400 * i, "key", name) for i, name in enumerate(names)]
+
+
+def moves(target: int, now: int) -> list:
+    """In a value, UP goes down: 1, M, 4, 3..."""
+    return ["UP"] * ((now - target) % 5)
+
+
+def set_config(radio: mb.Radio, n: int, *more, **options):
+    """Menu Channels, SetCfg, the config, MENU, MENU; `more` follows, once it is in use."""
+    events = keys(START, "MENU", "MENU", "UP", "UP", "MENU", *moves(n, mb.state(radio.flash)["bank"]), "MENU", "MENU")
+    end = events[-1][0] + 2500
+    return radio.on(*events, *((end + t, *what) for t, *what in more), (end + 4000, "shot", "end"), (end + 4500, "off"), **options)
+
+
+def copy_config(radio: mb.Radio, n: int, **options):
+    """Menu Channels, CpyCfg, the config, MENU, MENU. The list leaves out the config in use, and starts after it."""
+    now = mb.state(radio.flash)["bank"]
+    others = [bank for bank in range(5) if bank != now]
+    steps = (others.index(now + 1 if now < 4 else 0) - others.index(n)) % 4
+    events = keys(START, "MENU", "MENU", "UP", "MENU", *["UP"] * steps, "MENU", "MENU")
+    end = events[-1][0] + 3500
+    return radio.on(*events, (end, "shot", "end"), (end + 200, "key", "EXIT"), (end + 600, "key", "EXIT"), (end + 2000, "off"), **options)
+
+
+def content(flash: bytes, n: int) -> bytes:
+    """44 KB of a config. Those of config M are wherever the directory says."""
+    if n:
+        return flash[mb.config(n):mb.config(n + 1)]
+    return b"".join(flash[s * SECTOR:(s + 1) * SECTOR] for s in directory(flash)[1][1:12])
+
+
+def tune(at: int = 500, *digits) -> list:
+    """A frequency, on the main screen: goes to the settings of the config in use."""
+    return [(at + 300 * i, "key", digit) for i, digit in enumerate(digits or "144800")]
+
+
+def switch(radio: mb.Radio) -> str:
+    before = radio.flash
+    set_config(radio, 2, *tune())
+    now = mb.state(radio.flash)
+    assert (now["slot"], now["bank"]) == (0, 2), now
+    assert mb.changed(before, radio.flash) == {"state", "config 2"}, mb.changed(before, radio.flash)
+    assert content(radio.flash, 2)[VERSION:VERSION + 2] == b"v8"
+    assert (14480000).to_bytes(4, "little") in content(radio.flash, 2)
+    assert (14480000).to_bytes(4, "little") not in content(radio.flash, 0)
+    second = radio.flash
+    radio.on()
+    assert radio.flash == second and mb.state(second)["bank"] == 2
+    set_config(radio, 0)
+    assert mb.state(radio.flash)["bank"] == 0 and content(radio.flash, 2) == content(second, 2)
+    assert mb.changed(before, radio.flash) <= {"state", "config 2", "config M"}
+    return "M, 2, then M: each keeps its own frequency; config 2 stays in use after a restart"
+
+
+def same_as_first_use(radio: mb.Radio) -> str:
+    """A blank config starts with the same values from the menu as at power-on."""
+    menu, power = radio.copy(), radio.copy()
+    set_config(menu, 1)
+    power.choose(1)
+    power.on()
+    menu.on()
+    a, b = content(menu.flash, 1), content(power.flash, 1)
+    assert a[:0x9000] == b[:0x9000], [hex(i) for i in range(len(a)) if a[i] != b[i]][:20]
+    return "a blank config gets the values of a reset"
+
+
+def copies(radio: mb.Radio) -> str:
+    before = radio.flash
+    copy_config(radio, 4)
+    assert content(radio.flash, 4) == content(radio.flash, 0) and mb.state(radio.flash)["bank"] == 0
+    assert mb.changed(before, radio.flash) <= {"state", "config 4", "config M"}, mb.changed(before, radio.flash)
+    set_config(radio, 4, *tune())
+    changed = content(radio.flash, 4)
+    assert (14480000).to_bytes(4, "little") in changed
+    before = radio.flash
+    copy_config(radio, 0)
+    assert content(radio.flash, 0) == content(radio.flash, 4)
+    assert mb.changed(before, radio.flash) <= {"config M", "config 4", "directory", "state"}, mb.changed(before, radio.flash)
+    copy_config(radio, 1)
+    assert content(radio.flash, 1) == content(radio.flash, 4)
+    set_config(radio, 0)
+    assert mb.state(radio.flash)["bank"] == 0
+    return "M to 4, 4 to M, 4 to 1: byte for byte"
+
+
+def cuts(radio: mb.Radio) -> str:
+    """Config 4 was used; config M is copied onto it, and the power is cut."""
+    set_config(radio, 4, *tune())
+    set_config(radio, 0)
+    start = radio.flash
+    whole = radio.copy()
+    copy_config(whole, 4)
+    total = sum(int(whole.last.log.split(name)[1].split()[0]) for name in ("writes=", "erases="))
+    seen = {"old": 0, "blank": 0, "whole": 0}
+
+    def cut(n: int) -> str:
+        case = radio.copy(start)
+        run = copy_config(case, 4, CUT=n)
+        assert run.code == POWER_CUT, f"cut {n}: {run.code}"
+        assert content(case.flash, 0)[:0xA000] == content(start, 0)[:0xA000], f"cut {n}: config M changed"
+        found = content(case.flash, 4)
+        what = ("old" if found == content(start, 4) else "blank" if found[VERSION] == 0xFF
+                else "whole" if found == content(case.flash, 0) else f"cut {n}: a mixture")
+        assert what in seen, what
+        set_config(case, 4)
+        now = content(case.flash, 4)
+        assert mb.state(case.flash)["bank"] == 4 and now[VERSION:VERSION + 2] == b"v8", f"cut {n}"
+        assert ((14480000).to_bytes(4, "little") in now) == (what == "old"), f"cut {n}: {what}"
+        return what
+
+    chosen = range(1, total + 1) if mb.FULL else sorted({*range(1, 8), *range(8, total - 8, 5), *range(total - 8, total + 1)})
+    for result in mb.CUTS.map(cut, chosen):
+        seen[result] += 1
+    assert seen["blank"], seen
+    return f"{len(chosen)} of the {total} changes: {seen['blank']} times blank, {seen['old']} times the old one, {seen['whole']} times whole"
+
+
+def foreign_data(radio: mb.Radio) -> str:
+    at = mb.config(3) + 0x7123
+    radio.flash = radio.flash[:at] + b"original" + radio.flash[at + 8:]
+    before = radio.flash
+    assert set_config(radio, 3).code == SWITCHED_OFF
+    assert mb.state(radio.flash)["bank"] == 0 and mb.changed(before, radio.flash) <= {"config M"}
+    copy_config(radio, 3)
+    assert mb.changed(before, radio.flash) <= {"config M"}
+    return "a config whose place holds something else is refused, and nothing is erased"
+
+
+def with_slots(radio: mb.Radio) -> str:
+    radio.choose(1)
+    radio.on()
+    radio.runs(mb.SECOND, 1)
+    set_config(radio, 0)
+    radio.runs(mb.SECOND, 1, bank=0)
+    radio.on()
+    radio.runs(mb.SECOND, 1, bank=0)
+    radio.choose(2)
+    radio.on()
+    radio.runs(mb.SMALL, 2)
+    return "slot 1 can use config M; a slot always starts with its own config"
+
+
+def main() -> int:
+    build(mb.WORK)
+    radios = [mb.prepare(False), mb.prepare(True)]
+    good = True
+
+    def run(test, radio) -> tuple:
+        try:
+            return True, test(radio.copy())
+        except AssertionError as error:
+            line = error.__traceback__
+            while line.tb_next:
+                line = line.tb_next
+            return False, f"FAILED line {line.tb_lineno}: {error}"
+
+    with ThreadPoolExecutor(5) as pool:
+        tests = [(test, radios[0]) for test in (switch, same_as_first_use, copies, cuts, foreign_data)] + [(with_slots, radios[1])]
+        for (test, _), result in zip(tests, [pool.submit(run, *each) for each in tests]):
+            passed, text = result.result()
+            good &= passed
+            print(f"  {test.__name__:18} {text}", flush=True)
+    print("ALL GOOD" if good else "FAILED")
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

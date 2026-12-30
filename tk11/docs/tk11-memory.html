@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The memory of the TK11</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #ffffff;
+  --soft: #f4f4f2;
+  --line: #dcdcd8;
+  --ink: #191919;
+  --ink-2: #5c5c5c;
+  --fusion: #257de0;
+  --fusion-soft: #e3effc;
+  --keep: #f47230;
+  --free: #00b894;
+  --free-soft: #dcf6f0;
+  --unknown: #8d8d8d;
+  --unknown-soft: #eeeeec;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #191919;
+    --soft: #242424;
+    --line: #3b3b3b;
+    --ink: #efefef;
+    --ink-2: #a8a8a8;
+    --fusion: #338ced;
+    --fusion-soft: #15293f;
+    --keep: #e76624;
+    --free: #00a888;
+    --free-soft: #12332d;
+    --unknown: #8a8a8a;
+    --unknown-soft: #2b2b2b;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 920px; margin: 0 auto; padding: 40px 20px 80px; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 12px; letter-spacing: -.01em; }
+h2 { font-size: 23px; line-height: 1.25; margin: 64px 0 10px; }
+h3 { font-size: 17px; margin: 32px 0 6px; }
+p, ul, ol { margin: 0 0 14px; max-width: 70ch; }
+li { margin-bottom: 6px; }
+a { color: inherit; text-underline-offset: 3px; }
+code, .addr { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.addr { white-space: nowrap; }
+.muted { color: var(--ink-2); }
+:focus-visible { outline: 3px solid var(--fusion); outline-offset: 3px; }
+
+.figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px 28px; margin: 28px 0 0; }
+.figures div { border-top: 3px solid var(--mark, var(--line)); padding-top: 10px; }
+.figures dt { font-size: 14px; color: var(--ink-2); }
+.figures dd { margin: 0; }
+.figures .value { font-size: 28px; font-weight: 650; line-height: 1.25; }
+.figures .note { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 12px 0 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 940px) { #zones td, #ramzones td { white-space: nowrap; } }
+
+.key { display: inline-block; width: 13px; height: 13px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.fusion { background: var(--fusion); }
+.plan { background: var(--fusion-soft); box-shadow: inset 0 0 0 1.5px var(--fusion); }
+.keep { background: var(--keep); }
+.free { background: var(--free); }
+.maybe { background: var(--free-soft); box-shadow: inset 0 0 0 1.5px var(--free); }
+.unknown { background: var(--unknown-soft); box-shadow: inset 0 0 0 1.5px var(--unknown); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 0; margin: 16px 0; list-style: none; font-size: 14px; max-width: none; }
+.legend li { margin: 0; }
+
+/* 512 sectors, 32 per line */
+.map { display: grid; grid-template-columns: 72px 1fr; gap: 0 8px; }
+.rows { display: grid; grid-template-rows: repeat(16, 1fr); font-size: 12px; color: var(--ink-2); }
+.rows span { align-self: center; font: 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.cells { display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px; cursor: pointer; border-radius: 4px; touch-action: manipulation; }
+.cells i { aspect-ratio: 1; border-radius: 3px; }
+.cells.dim i:not(.lit) { opacity: .22; }
+.cells i.on { outline: 2.5px solid var(--ink); outline-offset: 1px; z-index: 1; }
+.detail { background: var(--soft); border-radius: 8px; padding: 14px 18px; margin: 16px 0; min-height: 108px; }
+.detail p { margin: 0; }
+.detail strong { font-size: 17px; }
+tbody tr[data-zone] { cursor: default; }
+tbody tr[data-zone]:hover { background: var(--soft); }
+
+/* Directory simulation */
+.sim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 36px; align-items: start; }
+.sectors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 10px 0; }
+.sectors button {
+  font: 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--ink); background: var(--soft); border: 1px solid var(--line);
+  border-radius: 4px; padding: 0; height: 36px; cursor: pointer;
+}
+.sectors button[aria-pressed="true"] { background: var(--keep); border-color: var(--keep); color: #191919; }
+.sectors button.used { background: var(--fusion); border-color: var(--fusion); color: #fff; }
+.sectors button.dir { box-shadow: inset 0 0 0 2px var(--page), inset 0 0 0 4px var(--ink); }
+button.plain { font: inherit; font-size: 14px; color: var(--ink); background: none; border: 1px solid var(--ink-2); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button.plain:hover { background: var(--soft); }
+.sim table { margin-top: 0; font-size: 14px; }
+.sim td, .sim th { padding: 4px 12px 4px 0; }
+label { font-weight: 600; }
+input[type=number] { font: inherit; width: 100px; padding: 5px 8px; margin-left: 8px; color: var(--ink); background: var(--page); border: 1px solid var(--ink-2); border-radius: 6px; }
+
+/* SRAM */
+.ram { display: flex; gap: 2px; height: 44px; margin-top: 18px; }
+.ram div { border-radius: 4px; display: flex; align-items: center; padding-left: 9px; font-size: 14px; font-weight: 600; min-width: 0; }
+.ram .fusion { color: #fff; }
+.ram .free { color: #191919; }
+.ticks { position: relative; height: 24px; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+.ticks span { position: absolute; transform: translateX(-50%); top: 4px; white-space: nowrap; }
+.ticks span:first-child { transform: none; }
+.ticks span:last-child { transform: translateX(-100%); }
+
+@media (max-width: 760px) {
+  .figures { grid-template-columns: 1fr 1fr; }
+  .sim { grid-template-columns: minmax(0, 1fr); }
+  .ram div span { display: none; }
+}
+@media (max-width: 520px) {
+  h1 { font-size: 28px; }
+  .map { grid-template-columns: 1fr; }
+  .rows { display: none; }
+  .cells { gap: 1px; }
+  .cells i { border-radius: 2px; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<h1>The memory of the TK11</h1>
+<p>Where this port of Fusion keeps its program, channels and settings, and the place kept for what is not ported yet.
+The radio has two memories: the <strong>flash</strong> keeps everything when it is switched off, the <strong>SRAM</strong> only serves while it runs.</p>
+
+<dl class="figures" id="figures"></dl>
+
+<h2>The flash: 2 MB shared by everyone</h2>
+<p>The TK11 has a single flash. It holds the program, but also the data. Each square below is a 4 KB sector, the smallest amount that can be erased.
+Point at a square, or touch it, to see what it holds; with a keyboard, use the arrow keys.</p>
+
+<ul class="legend" id="legend"></ul>
+<div class="map">
+  <div class="rows" id="rows" aria-hidden="true"></div>
+  <div class="cells" id="cells" tabindex="0" role="application" aria-label="Map of the 512 sectors of the flash. Arrow keys to move." aria-describedby="detail"></div>
+</div>
+<div class="detail" id="detail" aria-live="polite"></div>
+
+<div class="scroll">
+<table>
+  <thead><tr><th>Addresses</th><th>Content</th><th class="num">Size</th><th class="num">Blank</th><th>State</th></tr></thead>
+  <tbody id="zones"></tbody>
+</table>
+</div>
+<p class="muted">Measured on one TK11 on 29 December 2026 with <a href="../tools/memory_map.py">memory_map.py</a>, then confirmed byte by byte on a full copy made with
+<a href="../tools/dump_flash.py">dump_flash.py</a>. The logo of the original firmware, at <span class="addr">0x156000</span>, was then saved and erased with
+<a href="../tools/free_sector.py">free_sector.py</a>. Another radio may be laid out differently. “Blank” means that every byte is <code>FF</code>.</p>
+
+<h2>The plan: a place for each function</h2>
+<p>Fusion on the UV-K1 also has multiboot, several configs, assets and overlay apps. On the TK11, all of them are there but the assets
+and the logs, whose place is kept, so that nothing has to move the day they arrive. The functions are those of the
+<a href="https://armel.github.io/flash-map/">map of the UV-K1</a>; the sizes are adapted.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th>Function</th><th>UV-K1</th><th>TK11</th><th>What changes</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Multiboot</strong></td><td>slots M, 1, 2, 3, 4<br>128 KB each</td><td>slots M, 1, 2, 3, 4<br>116 KB each</td><td>An image can be 112 KB instead of 118.</td></tr>
+    <tr><td><strong>Firmware assets</strong></td><td>5 × 16 KB</td><td>5 × 12 KB</td><td>Fusion on the UV-K1 has 9 KB of them.</td></tr>
+    <tr><td><strong>Multiconfig</strong></td><td>configs M, 1, 2, 3, 4<br>64 KB each</td><td>configs M, 1, 2, 3, 4<br>44 KB each</td><td>Exactly the 11 sectors a config uses; 9 KB are still free inside them. The calibration and the logo stay shared.</td></tr>
+    <tr><td><strong>Overlay apps</strong></td><td>192 pages of 4 KB</td><td>96 pages of 4 KB, in one piece, then a page for the journal</td><td>38 of the 51 apps of v8.0.0 open here. They take 133 pages, 47 of them for Bad Apple alone; without it, all fit.</td></tr>
+    <tr><td><strong>Logs</strong></td><td>RX/TX 32 KB, APRS 8 KB</td><td>the same</td><td>The RX/TX one is not used yet.</td></tr>
+    <tr><td><strong>Multiboot state, workspace</strong></td><td>8 KB and 4 KB</td><td>the same</td><td></td></tr>
+  </tbody>
+</table>
+</div>
+<p>Four facts about the TK11 decide the rest:</p>
+<ul>
+  <li><strong>An update over the cable erases the whole program area</strong>, up to <span class="addr">0x07FFFF</span>, whatever the size of the new firmware.
+  Nothing that must last goes there: the slots, the configs and the apps follow each other, in the order of the UV-K1, further away.</li>
+  <li><strong>A firmware only runs at <span class="addr">0x008000</span>.</strong> Changing slot means copying it there, with code placed in SRAM, since the flash cannot be
+  read while it is written. The mark that the bootloader looks for is erased first and written last: if the power fails in between, the radio waits
+  for the cable, and the firmware has to be flashed again.</li>
+  <li><strong>A 5.x bootloader wants an encrypted program.</strong> The slots hold plain ones on every radio. Before the first change, Fusion compares
+  the program it runs, as the processor reads it, with the content of the flash: this tells how the copy has to be written.</li>
+  <li><strong>The original firmware keeps its logo at <span class="addr">0x156000</span></strong>, inside slot 4. On a radio that still has it,
+  <a href="../tools/free_sector.py">free_sector.py</a> saves it and frees the sector; without that, slot 4 cannot be used. On this radio, it is done.</li>
+</ul>
+<p>Another radio may hold something in these zones. A slot or a config is only used if its place is entirely blank; the multiboot state then
+remembers that it belongs to Fusion. <a href="../tools/memory_map.py">memory_map.py</a> shows, for each zone, how much is blank, and
+<a href="../tools/slots.py">slots.py</a> what the slots hold.</p>
+
+<h2>The directory: how Fusion finds its data</h2>
+<p>Fusion comes from the UV-K1, where a separate flash only holds data. There it reads the settings, for example, at
+<span class="addr">0x00A000</span>. On the TK11 that address falls right inside the program, so the driver translates every address:</p>
+<ol>
+  <li><strong>On the first start</strong>, each of the 14 sectors has a place of its own: the directory at <span class="addr">0x0B0000</span>, config M (11 sectors)
+  at <span class="addr">0x164000</span>, the calibration and the logo at <span class="addr">0x0B1000</span>.</li>
+  <li>It only takes a sector that is <strong>entirely blank</strong>. Otherwise, a blank page of the overlay apps takes over.</li>
+  <li>The directory records the numbers of the 13 data sectors, with a signature and a checksum.</li>
+  <li><strong>On later starts</strong>, the driver finds the directory, moves what is not at its place yet, and only writes to the sectors of the directory.</li>
+</ol>
+<p>Without 14 blank sectors, the radio shows <code>NO FLASH SPACE</code> and forgets its settings when switched off.</p>
+<p>The radio that was measured ran an earlier build, which put the 13 data sectors right after the directory: this is what the map above shows. At its first
+start, the current build moves them to their place. It claims the blank sectors in a new record of the directory, copies and checks the data, makes the record
+valid, and only then erases the old sectors: a power cut at any moment leaves a complete set. A sector whose place is taken stays where it is.</p>
+<p>Power cuts were only tried on a computer, on the copy of this radio and on made-up ones. The map above has not been measured again since the move.</p>
+
+<h3>Try it</h3>
+<p>Click sectors to mark them as already used by the original firmware: the layout is worked out again, as on the first start.
+The grid starts with a new radio.</p>
+<div class="sim">
+  <div>
+    <p class="muted">The 14 places of the plan</p>
+    <div class="sectors" id="places"></div>
+    <p class="muted">The first pages of the overlay apps</p>
+    <div class="sectors" id="pages"></div>
+    <ul class="legend">
+      <li><span class="key keep"></span>already used</li>
+      <li><span class="key fusion"></span>taken by Fusion (outlined: directory)</li>
+    </ul>
+    <button class="plain" id="scatter" type="button">Fill at random</button>
+    <button class="plain" id="clear" type="button">Free everything</button>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Address Fusion sees</th><th>Content</th><th>Real sector</th></tr></thead>
+      <tbody id="directory"></tbody>
+    </table>
+  </div>
+</div>
+
+<h3>Where is a channel stored?</h3>
+<p><label for="channel">Channel</label><input type="number" id="channel" min="1" max="1024" value="1000"> <span class="muted">1 to 1024</span></p>
+<div class="scroll">
+<table>
+  <thead><tr><th>Data</th><th class="num">Bytes</th><th>Address Fusion sees</th><th>Real address in this example</th></tr></thead>
+  <tbody id="where"></tbody>
+</table>
+</div>
+
+<h3>When a setting changes</h3>
+<p>A flash can turn a bit from 1 to 0, but going back to 1 means erasing a whole sector. The driver therefore loads the sector into a 4 KB buffer in SRAM
+and compares. If nothing changes, it writes nothing. If bits only go to 0, it only writes the 256-byte pages concerned. Otherwise it erases the sector
+and writes it again. Every page written is read back as a check.</p>
+
+<h2>The SRAM: 128 KB, 32 of them allowed</h2>
+<p>The manufacturer's kit describes 128 KB in three blocks of 64, 32 and 32 KB, each with its own clock. The measurement on a real radio confirms it:
+everything above the memory Fusion uses keeps what is written there. The port is still limited to the first 32 KB.</p>
+
+<div class="ram" id="ram" role="img" aria-label="Layout of the 128 KB, detailed in the table below"></div>
+<div class="ticks" id="ticks" aria-hidden="true"></div>
+<div class="scroll">
+<table>
+  <thead><tr><th>Addresses</th><th>Use</th><th class="num">Size</th><th>State</th></tr></thead>
+  <tbody id="ramzones"></tbody>
+</table>
+</div>
+
+<h3>Can the limit be raised?</h3>
+<ul>
+  <li><strong>Up to 64 KB, probably yes.</strong> It is the same block as the one Fusion already runs in. The stack stays near the bottom, and new variables
+  go above the current ones: about 42 KB would be free instead of 9.8.</li>
+  <li><strong>The second block</strong> works too, and nothing in Fusion uses it. Best kept for later.</li>
+  <li><strong>The last block is best avoided.</strong> The kit reserves it for audio buffers, and the serial port driver uses it in a mode that Fusion does not turn on.</li>
+</ul>
+<p>One point is still unexplained: according to fagci's notes, a stack placed at the very top of the first block crashes the processor. The measurement shows that the memory
+is there once the radio has started. It does not tell what happens during start-up. Keeping the stack low avoids the problem.</p>
+<p class="muted">Method: each word receives two opposite values, read back at once, then gets its content back. The tool also checks that a high address is not a mirror
+of a low one, and that nothing changes between two passes.</p>
+
+<h2>Why it differs from the UV-K1</h2>
+<div class="scroll">
+<table>
+  <thead><tr><th></th><th>UV-K1</th><th>TK11</th></tr></thead>
+  <tbody>
+    <tr><td>Room for the program</td><td>118 KB, in the microcontroller</td><td>112 KB, so that it fits in a slot; the bootloader accepts 480 KB</td></tr>
+    <tr><td>Data flash</td><td>2 MB, a separate chip</td><td>the same as the program, 2 MB in all</td></tr>
+    <tr><td>SRAM</td><td>16 KB</td><td>128 KB, 32 of them allowed</td></tr>
+    <tr><td>Running a program</td><td>from the microcontroller</td><td>straight from the shared flash</td></tr>
+  </tbody>
+</table>
+</div>
+<p>An overlay app runs in SRAM. Fusion keeps the same 4 KB for it as on the UV-K1, at the same address, <span class="addr">0x20000280</span>, so the
+<code>.app</code> files of the UV-K1 run without being compiled again. A bigger app loads its code piece by piece. Those that use the registers of the UV-K1's chip
+are refused; those that transmit, or listen to the received audio, have nothing to work on. The <a href="../../README.md">README</a> has the list.</p>
+
+<h2>What is still unknown</h2>
+<ul>
+  <li><strong>One sector in use</strong>, <span class="addr">0x0A2000</span>, holds 77 bytes of value 1 whose purpose is unknown. Fusion will not erase it on its own.</li>
+  <li><strong>What the original firmware would write if it came back.</strong> One of its sounds is at <span class="addr">0x0C5000</span>, and its logo was at
+  <span class="addr">0x156000</span>: it may use other sectors that are blank today, and damage what Fusion will have put there. The logo can be put back with
+  <code>free_sector.py --restore</code>. How the original firmware behaves without it was not tried.</li>
+  <li><strong>The crash with the stack at 64 KB</strong>, described above.</li>
+</ul>
+
+<h3>Sources</h3>
+<ul>
+  <li>In this repository: <a href="../../App/driver/flash_layout.h">flash_layout.h</a> (the plan), <a href="../../App/driver/py25q16.c">py25q16.c</a> (directory and translation), <a href="../../Core/ap8048.ld">linker.ld</a> (limits),
+  <a href="tk11-factory-data.md">tk11-factory-data.md</a> (factory data),
+  <a href="../archive/README.md">archive</a> (dumps, outputs, scripts and tests).</li>
+  <li>Hardware notes and manufacturer's kit: <a href="https://github.com/fagci/tk11-fw">fagci/tk11-fw</a>, files <code>AGENTS.md</code>,
+  <code>docs/tk11-hardware.md</code>, <code>src/inc/chip_info.h</code> and <code>src/inc/pmem.h</code>.</li>
+  <li>Sizes taken from the image of 29 December 2026. They are all at the start of the script of this page.</li>
+</ul>
+<noscript><p><strong>The map and the tables of this page need JavaScript.</strong></p></noscript>
+</main>
+
+<script>
+"use strict";
+
+/* To update after a build: size of build/Fusion/f4hwn.fusion.bin, and _end in the .map */
+const FIRMWARE_BYTES = 113524;
+const RAM_END = 0x200058B4;
+
+/* Output of tk11/tools/memory_map.py on a radio, 32 sectors per line, after freeing 0x156000 and
+ * before the build that moves the settings to their place:
+ * "." blank, "#" not blank, "F" chosen by Fusion */
+const MEASURED = [
+  "###############################.", "................................", "................................", "................................",
+  "#...............#######..##.....", "#.#.............FFFFFFFFFFFFFF..", ".....####.......................", "................................",
+  "................................", "................................", "................................", "................................",
+  "................................", "................................", "................................", ".............................#.#",
+].join("");
+
+const KB = 1024, SECTOR = 4096;
+
+/* Same zones as in App/driver/flash_layout.h, checked by tk11/archive/tests/test_layout.py */
+const LAYOUT = [
+  [0x000000, 0x008000, "keep", "Bootloader", "Starts the radio and receives the updates. Erasing it would make the radio useless."],
+  [0x008000, 0x024000, "fusion", "Fusion, the program", `The image takes ${FIRMWARE_BYTES.toLocaleString("en-GB")} bytes. The processor runs it right here.`],
+  [0x024000, 0x080000, "maybe", "Erased by every update", "Nothing that must last can go here."],
+  [0x080000, 0x090000, "keep", "Channels of the original firmware", "Room for 999 channels of 64 bytes. On this radio, 16 are filled."],
+  [0x090000, 0x0A1000, "keep", "Original settings and calibration", "VFOs, settings, band plan and factory calibration. Fusion reads the squelch and one HF setting there, and never writes."],
+  [0x0A1000, 0x0B0000, "maybe", "Next to the factory data", "Left alone: the original firmware wrote something in the middle of it."],
+  [0x0B0000, 0x0B1000, "fusion", "Directory", "The list of the 13 data sectors."],
+  [0x0B1000, 0x0B3000, "fusion", "Calibration and logo of Fusion", "Shared by all configs."],
+  [0x0B3000, 0x0B5000, "fusion", "Multiboot, state", "Which slot and which config are active. Two sectors written in turn, so that a power cut never loses both."],
+  [0x0B5000, 0x0B6000, "plan", "Workspace", "A sector being received, before it replaces the good one."],
+  [0x0B6000, 0x0B9000, "plan", "Assets M", "Fonts and texts of the firmware in slot M."],
+  [0x0B9000, 0x0BC000, "plan", "Assets 1", "Fonts and texts of the firmware in slot 1."],
+  [0x0BC000, 0x0BF000, "plan", "Assets 2", "Fonts and texts of the firmware in slot 2."],
+  [0x0BF000, 0x0C2000, "plan", "Assets 3", "Fonts and texts of the firmware in slot 3."],
+  [0x0C2000, 0x0C5000, "plan", "Assets 4", "Fonts and texts of the firmware in slot 4."],
+  [0x0C5000, 0x0C9000, "keep", "Sound of the original firmware", "A sound of about half a second, followed by zeros."],
+  [0x0C9000, 0x0D1000, "plan", "RX/TX log", "1024 entries of 32 bytes on the UV-K1."],
+  [0x0D1000, 0x0D3000, "fusion", "APRS log", "The last frames received."],
+  [0x0D3000, 0x0F0000, "fusion", "Slot M", "Copy of the program installed over the cable, made by the radio itself. A header, then an image of 112 KB at most."],
+  [0x0F0000, 0x10D000, "fusion", "Slot 1", "A header, then an image of 112 KB at most."],
+  [0x10D000, 0x12A000, "fusion", "Slot 2", "A header, then an image of 112 KB at most."],
+  [0x12A000, 0x147000, "fusion", "Slot 3", "A header, then an image of 112 KB at most."],
+  [0x147000, 0x164000, "fusion", "Slot 4", "A header, then an image of 112 KB at most."],
+  [0x164000, 0x16F000, "fusion", "Config M", "The current build puts the channels and settings here. When the map was measured, an earlier build had them at 0x0B1000."],
+  [0x16F000, 0x17A000, "fusion", "Config 1", "Another set of channels and settings."],
+  [0x17A000, 0x185000, "fusion", "Config 2", "Another set of channels and settings."],
+  [0x185000, 0x190000, "fusion", "Config 3", "Another set of channels and settings."],
+  [0x190000, 0x19B000, "fusion", "Config 4", "Another set of channels and settings."],
+  [0x19B000, 0x1FB000, "fusion", "Overlay apps", "An app takes a header page, then pages from anywhere in this zone. No app was installed when the map was measured."],
+  [0x1FB000, 0x1FC000, "fusion", "Journal of the apps", "Which app to come back to, when the radio is switched off inside one."],
+  [0x1FC000, 0x200000, "keep", "Settings of other firmware", `Used by the original firmware and the one by fagci. The bootloader itself writes the last sector, when a computer asks for it.`],
+];
+const RAM_BASE = 0x20000000, RAM_GAP = 0x280, RAM_APP = 4 * KB, RAM_STACK = 8 * KB, RAM_CACHE = 4 * KB, RAM_LIMIT = 32 * KB;
+
+/* The 13 logical sectors, in the order of the directory */
+const BLOCKS = [
+  [0x000000, "Frequencies, channels 1 to 256"], [0x001000, "Frequencies, channels 257 to 512"],
+  [0x002000, "Frequencies, channels 513 to 768"], [0x003000, "Frequencies, channels 769 to 1024"],
+  [0x004000, "Names, channels 1 to 256"], [0x005000, "Names, channels 257 to 512"],
+  [0x006000, "Names, channels 513 to 768"], [0x007000, "Names, channels 769 to 1024"],
+  [0x008000, "Channel attributes, list names"], [0x009000, "VFOs"], [0x00A000, "Settings"],
+  [0x010000, "Calibration of Fusion"], [0x011000, "Start-up logo"],
+];
+
+const KINDS = {
+  fusion:  "Used by Fusion",
+  plan:    "Reserved, not used yet",
+  free:    "Free, for the program, slots, configs or apps",
+  keep:    "Leave alone",
+  maybe:   "Blank, not used",
+  unknown: "In use, content unknown",
+};
+
+const $ = id => document.getElementById(id);
+const hex = (n, digits = 6) => "0x" + n.toString(16).toUpperCase().padStart(digits, "0");
+const number = (n, digits = 0) => n.toLocaleString("en-GB", { maximumFractionDigits: digits });
+const size = bytes => number(bytes / KB, bytes % KB ? 1 : 0) + "\u202fKB";
+const range = (a, b, digits) => `<span class="addr">${hex(a, digits)}</span> – <span class="addr">${hex(b - 1, digits)}</span>`;
+const key = kind => `<span class="key ${kind}"></span>`;
+
+// ---------------------------------------------------------------- flash map
+
+const ZONES = LAYOUT.map(([start, end, kind, name, text]) => ({ start, end, kind, name, text }));
+const zoneNamed = name => ZONES.find(z => z.name === name);
+const PROGRAM = zoneNamed("Fusion, the program"), DIRECTORY = zoneNamed("Directory").start;
+const POOL = zoneNamed("Overlay apps");
+
+const zoneOf = address => ZONES.find(z => address >= z.start && address < z.end);
+const isBlank = sector => MEASURED[sector] === ".";
+
+/* State of one sector: what the zone is for, unless the measure found something else there */
+function kindOf(sector) {
+  const kind = zoneOf(sector * SECTOR).kind;
+  if (MEASURED[sector] === "F") return "fusion";
+  if (kind === "fusion") return isBlank(sector) ? "free" : kind;
+  return kind !== "keep" && !isBlank(sector) ? "unknown" : kind;
+}
+
+function blankIn(zone) {
+  let count = 0;
+  for (let s = zone.start / SECTOR; s < zone.end / SECTOR; s++) count += isBlank(s);
+  return count * SECTOR;
+}
+const cells = $("cells");
+let selected = DIRECTORY / SECTOR;
+
+function describe(sector) {
+  const address = sector * SECTOR, zone = zoneOf(address), kind = kindOf(sector);
+  let title = zone.name, text = zone.text;
+  const i = sector - DIRECTORY / SECTOR - 1;     // on this radio, the 13 sectors follow the directory
+  if (i >= 0 && i < BLOCKS.length) {
+    title = "Fusion, the data: " + BLOCKS[i][1].toLowerCase().replace("vfo", "VFO").replace("fusion", "Fusion");
+    text = `Fusion believes it reads this sector at <span class="addr">${hex(BLOCKS[i][0])}</span>. Put here by an earlier build; the current one moves it, and keeps this place for “${zone.name}”.`;
+  } else if (zone === POOL) title += `: page ${(address - POOL.start) / SECTOR}`;
+  if (address === 0x156000) text += " The logo of the original firmware was here.";
+  if (kind === "unknown") text = "This data does not come from Fusion, which will not erase it on its own.";
+  if (kind === "keep" && isBlank(sector)) text += " This very sector is blank.";
+  $("detail").innerHTML = `<p><strong>${title}</strong></p><p>${range(address, address + SECTOR)}, sector ${sector}</p>` +
+    `<p>${key(kind)}${KINDS[kind]}. ${text}</p>`;
+}
+
+function select(sector) {
+  cells.children[selected].classList.remove("on");
+  selected = sector;
+  cells.children[selected].classList.add("on");
+  describe(selected);
+}
+
+function light(zone) {
+  cells.classList.toggle("dim", !!zone);
+  [...cells.children].forEach((cell, i) =>
+    cell.classList.toggle("lit", !!zone && i * SECTOR >= zone.start && i * SECTOR < zone.end));
+}
+
+for (let i = 0; i < 512; i++) {
+  const cell = document.createElement("i");
+  cell.className = kindOf(i);
+  cell.dataset.sector = i;
+  cells.append(cell);
+}
+for (let row = 0; row < 16; row++)
+  $("rows").insertAdjacentHTML("beforeend", `<span>${hex(row * 32 * SECTOR)}</span>`);
+
+for (const type of ["pointerover", "click"])
+  cells.addEventListener(type, event => {
+    if (event.target.dataset.sector) select(Number(event.target.dataset.sector));
+  });
+cells.addEventListener("keydown", event => {
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -32, ArrowDown: 32 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  if (selected + step >= 0 && selected + step < 512) select(selected + step);
+});
+
+for (const kind in KINDS) {
+  const total = [...cells.children].filter(cell => cell.className === kind).length * SECTOR;
+  $("legend").insertAdjacentHTML("beforeend", `<li>${key(kind)}${KINDS[kind]} <span class="muted">${size(total)}</span></li>`);
+}
+for (const zone of ZONES) {
+  const row = document.createElement("tr");
+  row.dataset.zone = zone.name;
+  row.innerHTML = `<td>${range(zone.start, zone.end)}</td><td>${zone.name}</td><td class="num">${size(zone.end - zone.start)}</td><td class="num">${size(blankIn(zone))}</td>` +
+    `<td>${zone.kind === "plan" && MEASURED[zone.start / SECTOR] === "F" ? key("fusion") + "Settings, before their move" : key(zone.kind) + KINDS[zone.kind]}</td>`;
+  row.addEventListener("pointerenter", () => light(zone));
+  row.addEventListener("pointerleave", () => light(null));
+  $("zones").append(row);
+}
+select(selected);
+
+// ---------------------------------------------------------------- directory
+
+/* Same rule as PickSector(): the place of each sector, else the next blank app page */
+const sectorsOf = (start, count) => Array.from({ length: count }, (_, i) => start / SECTOR + i);
+const PLACES = [DIRECTORY / SECTOR, ...sectorsOf(zoneNamed("Config M").start, 11), ...sectorsOf(zoneNamed("Calibration and logo of Fusion").start, 2)];
+const PAGES = sectorsOf(POOL.start, (POOL.end - POOL.start) / SECTOR);
+const SHOWN = [...PLACES, ...PAGES.slice(0, 32)];
+const busy = new Set();
+let directory = 0, sectorMap = [];
+
+/* Pages that are not shown count as blank here */
+function allocate() {
+  const pages = PAGES.filter(s => !busy.has(s));
+  [directory, ...sectorMap] = PLACES.map(s => busy.has(s) ? pages.shift() : s);
+}
+
+function toPhysical(logical) {
+  const index = BLOCKS.findIndex(([start]) => logical >= start && logical < start + SECTOR);
+  return sectorMap[index] * SECTOR + logical % SECTOR;
+}
+
+function showDirectory() {
+  allocate();
+  for (const button of document.querySelectorAll(".sectors button")) {
+    const s = Number(button.dataset.sector), isBusy = busy.has(s);
+    const use = s === directory ? "directory" : sectorMap.includes(s) ? BLOCKS[sectorMap.indexOf(s)][1] : isBusy ? "already used" : "blank";
+    button.className = isBusy ? "" : s === directory ? "used dir" : sectorMap.includes(s) ? "used" : "";
+    button.setAttribute("aria-pressed", isBusy);
+    button.setAttribute("aria-label", `Sector ${hex(s * SECTOR)}, ${use}`);
+    button.title = `${hex(s * SECTOR)}: ${use}`;
+  }
+  $("directory").innerHTML = `<tr><td class="muted">none</td><td>Directory</td><td class="addr">${hex(directory * SECTOR)}</td></tr>` +
+    BLOCKS.map(([start, name], i) => `<tr><td class="addr">${hex(start)}</td><td>${name}</td><td class="addr">${hex(sectorMap[i] * SECTOR)}</td></tr>`).join("");
+  showChannel();
+}
+
+function showChannel() {
+  const channel = Number($("channel").value);
+  if (!Number.isInteger(channel) || channel < 1 || channel > 1024) {
+    $("where").innerHTML = `<tr><td colspan="4">Enter a channel number between 1 and 1024.</td></tr>`;
+    return;
+  }
+  const i = channel - 1;
+  $("where").innerHTML = [["Frequency, tones, modulation", 16, i * 16], ["Name", 16, 0x4000 + i * 16], ["Attributes: band, scan lists", 2, 0x8000 + i * 2]]
+    .map(([name, bytes, logical]) => `<tr><td>${name}</td><td class="num">${bytes}</td><td class="addr">${hex(logical)}</td><td class="addr">${hex(toPhysical(logical))}</td></tr>`).join("");
+}
+
+for (const s of SHOWN) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.sector = s;
+  button.textContent = s.toString(16).toUpperCase().padStart(3, "0");
+  button.addEventListener("click", () => { busy.has(s) ? busy.delete(s) : busy.add(s); showDirectory(); });
+  $(PLACES.includes(s) ? "places" : "pages").append(button);
+}
+$("scatter").addEventListener("click", () => {
+  busy.clear();
+  for (const s of SHOWN) if (Math.random() < .4) busy.add(s);
+  showDirectory();
+});
+$("clear").addEventListener("click", () => { busy.clear(); showDirectory(); });
+$("channel").addEventListener("input", showChannel);
+showDirectory();
+
+// ---------------------------------------------------------------- SRAM
+
+const ramUsed = RAM_END - RAM_BASE;
+const RAM = [
+  [RAM_GAP, "maybe", "Skipped, to put the app at the same address as on the UV-K1", "Not used"],
+  [RAM_APP, "fusion", "The overlay app that runs", KINDS.fusion],
+  [RAM_STACK, "fusion", "Stack", KINDS.fusion],
+  [ramUsed - RAM_GAP - RAM_APP - RAM_STACK - RAM_CACHE, "fusion", "Variables of Fusion", KINDS.fusion],
+  [RAM_CACHE, "fusion", "4 KB buffer for writing to the flash", KINDS.fusion],
+  [RAM_LIMIT - ramUsed, "free", "Free within the current limit", "Free"],
+  [32 * KB, "maybe", "Rest of the first block (XMEM)", "Works, not allowed yet"],
+  [32 * KB, "maybe", "Second block (VMEM)", "Works, not allowed yet"],
+  [32 * KB, "unknown", "Third block (PMEM), audio and serial buffers", "Works, best avoided"],
+];
+let ramAddress = RAM_BASE;
+for (const [bytes, kind, name, state] of RAM) {
+  $("ram").insertAdjacentHTML("beforeend",
+    `<div class="${kind}" style="flex:${bytes} 0 0" title="${name}: ${size(bytes)}"><span>${bytes >= 7 * KB ? number(bytes / KB, 1) : ""}</span></div>`);
+  // The linker mixes the buffer with the other variables: no address of its own
+  const where = name.startsWith("Variables") ? range(ramAddress, RAM_END, 8) : name.startsWith("4 KB buffer") ? `<span class="muted">among the variables</span>` : range(ramAddress, ramAddress + bytes, 8);
+  $("ramzones").insertAdjacentHTML("beforeend",
+    `<tr><td>${where}</td><td>${name}</td><td class="num">${size(bytes)}</td><td>${key(kind)}${state}</td></tr>`);
+  ramAddress += bytes;
+}
+for (const kb of [0, 32, 64, 96, 128])
+  $("ticks").insertAdjacentHTML("beforeend", `<span style="left:${kb / 1.28}%">${kb}\u202fKB</span>`);
+
+// ---------------------------------------------------------------- summary
+
+$("figures").innerHTML = [
+  ["Memory channels", "1024", "already there, in 36 KB of flash", "fusion"],
+  ["Room left for the program", size(Math.floor((PROGRAM.end - PROGRAM.start - FIRMWARE_BYTES) / KB) * KB), `of ${size(PROGRAM.end - PROGRAM.start)}, what a multiboot slot can hold`, "free"],
+  ["Flash reserved for later", size(ZONES.reduce((sum, zone) => sum + (zone.kind === "plan" ? zone.end - zone.start : 0), 0)), "assets, logs, workspace", "fusion"],
+  ["Free SRAM", size(RAM_LIMIT - ramUsed), "of the 32 KB allowed; the radio has 128", "free"],
+].map(([label, value, note, kind]) =>
+  `<div style="--mark:var(--${kind})"><dt>${label}</dt><dd class="value">${value}</dd><dd class="note">${note}</dd></div>`).join("");
+</script>
+</body>
+</html>

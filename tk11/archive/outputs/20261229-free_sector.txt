@@ -1,0 +1,6 @@
+❯ flash/.venv/bin/python tools/free_sector.py -p /dev/cu.usbserial-1140 0x156000
+Radio: F4HWN v8.0.0
+Sector 0x156000: 987 used bytes (start-up logo of the original firmware)
+Saved, and checked: archive/dumps/tk11-sector-156000-20261229-011131.bin
+Type 156000 to erase it: 156000
+Freed: the sector only holds 0xFF
