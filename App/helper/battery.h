@@ -34,12 +34,9 @@ extern uint16_t          gBatteryCheckCounter;
 
 extern volatile uint16_t gPowerSave_10ms;
 
+// Only the pack of the TK11 is offered, not those of the UV-K1 and UV-K5.
 typedef enum {
-    BATTERY_TYPE_1600_MAH,
-    BATTERY_TYPE_2200_MAH,
-    BATTERY_TYPE_3500_MAH,
-    BATTERY_TYPE_1400_MAH,
-    BATTERY_TYPE_2500_MAH,
+    BATTERY_TYPE_2500_TK11,     // 2S Li-ion, 7.4 V, 2500 mAh, 18.5 Wh, 8.4 V charged
     BATTERY_TYPE_UNKNOWN
 } BATTERY_Type_t;
 

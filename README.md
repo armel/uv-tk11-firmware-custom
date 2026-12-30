@@ -314,7 +314,10 @@ functions that this port does not have.
 - **Dimmed light.** No pulse generator of the processor reaches that pin: the program dims the light itself. It
   flickered whenever something held it up (one tester, 2026-12-29). It now makes up for the time lost, and stays at full brightness while
   slot M or a configuration is copied. Steady on a real radio since.
-- **Default calibration** of the S-meter and battery.
+- **One battery.** BatTyp only offers `2500 TK11`: 7.4 V, 2500 mAh, 8.4 V charged. The percentage follows a typical curve
+  for this kind of battery, not one measured on a TK11. The battery is low below 6.80 V, as with the original firmware;
+  below 6.40 V the radio stops transmitting, then goes to sleep. BatCal corrects the voltage shown.
+- **Default calibration** of the S-meter.
 - **Overlay apps**, but not all of them (see above).
 - **No firmware assets**, because they are of no use here. On the UV-K1, they move fonts and texts out of the
   118 KB flash of the microcontroller, into the external one. The TK11 has a single flash memory, and runs the

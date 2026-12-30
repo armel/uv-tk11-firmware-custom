@@ -256,11 +256,7 @@ const char gSubMenu_BAT_TXT[][8] FW_ASSET =
 
 const char gSubMenu_BATTYP[][11] FW_ASSET =
 {
-    "1600mAh K5",
-    "2200mAh K5",
-    "3500mAh K5",
-    "1400mAh K1",
-    "2500mAh K1"
+    "2500 TK11"
 };
 
 const char gSubMenu_SET_NAV[][17] FW_ASSET =

@@ -51,74 +51,31 @@ const uint16_t    lowBatteryPeriod = 30;
 
 volatile uint16_t gPowerSave_10ms;
 
-const uint16_t Voltage2PercentageTable[][7][2] = {
-    [BATTERY_TYPE_1600_MAH] = {
-        {828, 100},
-        {814, 97 },
-        {760, 25 },
-        {729, 6  },
-        {630, 0  },
-        {0,   0  },
-        {0,   0  },
-    },
-
-    [BATTERY_TYPE_2200_MAH] = {
-        {832, 100},
-        {813, 95 },
-        {740, 60 },
-        {707, 21 },
-        {682, 5  },
-        {630, 0  },
-        {0,   0  },
-    },
-
-    [BATTERY_TYPE_3500_MAH] = {
-        {837, 100},
-        {826, 95 },
-        {750, 50 },
-        {700, 25 },
-        {620, 5  },
-        {600, 0  },
-        {0,   0  },
-    },
-
-    // Estimated discharge curve for 1400 mAh K1 battery (improve this)
-    [BATTERY_TYPE_1400_MAH] = {
-        {828, 100},  // Fully charged (measured ~8.28V)
-        {813, 97 },  // Top end
-        {758, 25 },  // Mid level
-        {726, 6  },  // Almost empty
-        {630, 0  },  // Fully discharged (conservative)
-        {0,   0  },
-        {0,   0  },
-    },
-
-    // Estimated discharge curve for 2500 mAh K1 battery (improve this)
-    [BATTERY_TYPE_2500_MAH] = {
-        {839, 100},  // Fully charged (measured ~8.39V)
-        {818, 95 },  // Top end (slightly raised vs 816)
-        {745, 55 },  // Mid range
-        {703, 25 },  // Low level
-        {668, 5  },  // Almost empty
-        {623, 0  },  // Fully discharged (between 630 and 600)
-        {0,   0  },
-    },
+// Pack of the TK11: 2S Li-ion, 7.4 V, 2500 mAh (18.5 Wh), 8.4 V charged.
+// Typical Li-ion resting curve, as on the UV-K10 Pro, whose pack is of the same
+// kind. It passes through two thresholds of the original firmware of the TK11
+// (6.80, 7.20, 7.60 and 8.00 V at 0x0A02F0, read as those of the UV-K5): the
+// battery is low below 6.80 V, and the icon changes at 7.60 V. With the bar boundaries below
+// (5 / 17 / 41 / 65 / 88 %), it shows 0 / 1 / 2 / 3 / 4 bars from
+// 6.80 / 7.34 / 7.60 / 7.86 / 8.22 V.
+// Refine with a measured discharge curve.
+static const uint16_t Voltage2PercentageCurve[][2] = {
+    {840, 100},  // Charge limit
+    {790, 70 },  // 3.95 V per cell
+    {760, 42 },  // 3.80 V per cell
+    {740, 22 },  // 3.70 V per cell, nominal voltage
+    {720, 10 },  // 3.60 V per cell, knee of the curve
+    {680, 6  },  // Low battery below, as the original firmware
+    {640, 0  },  // 3.20 V per cell, critical
 };
 
-/* Useless (for compilator only)
-static_assert(
-    (ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_1600_MAH]) ==
-    ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_2200_MAH])) &&
-    (ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_2200_MAH]) ==
-    ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_3500_MAH]))
-    );
-*/
+#define BATTERY_CRITICAL_10MV   640u
 
 unsigned int BATTERY_VoltsToPercent(const unsigned int voltage_10mV)
 {
-    const uint16_t (*crv)[2] = Voltage2PercentageTable[gEeprom.BATTERY_TYPE];
+    const uint16_t (*crv)[2] = Voltage2PercentageCurve;
     const int mulipl = 1000;
-    for (unsigned int i = 1; i < ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_2200_MAH]); i++) {
+    for (unsigned int i = 1; i < ARRAY_SIZE(Voltage2PercentageCurve); i++) {
         if (voltage_10mV > crv[i][0]) {
             const int a = (crv[i - 1][1] - crv[i][1]) * mulipl / (crv[i - 1][0] - crv[i][0]);
             const int b = crv[i][1] - a * crv[i][0] / mulipl;
@@ -149,9 +106,7 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
 
     if(gBatteryVoltageAverage > 890)
         gBatteryDisplayLevel = 7; // battery overvoltage
-    else if(gBatteryVoltageAverage < 630 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_1600_MAH || gEeprom.BATTERY_TYPE == BATTERY_TYPE_2200_MAH))
-        gBatteryDisplayLevel = 0; // battery critical
-    else if(gBatteryVoltageAverage < 600 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_3500_MAH))
+    else if(gBatteryVoltageAverage < BATTERY_CRITICAL_10MV)
         gBatteryDisplayLevel = 0; // battery critical
     else {
         gBatteryDisplayLevel = 1;

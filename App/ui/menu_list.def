@@ -174,7 +174,7 @@
     MENU_ITEM("FrCali",      MENU_F_CALI        ) // reference xtal calibration
 #endif
     MENU_ITEM("BatCal",      MENU_BATCAL        ) // battery voltage calibration
-    MENU_ITEM("BatTyp",      MENU_BATTYP        ) // battery type 1600/2200mAh
+    MENU_ITEM("BatTyp",      MENU_BATTYP        ) // battery type (TK11: its own pack only)
     MENU_ITEM("SetNav",      MENU_SET_NAV       ) // set navigation (LEFT / RIGHT or UP / DOWN)
     MENU_ITEM("Reset",       MENU_RESET         ) // might be better to move this to the hidden menu items ?
 
