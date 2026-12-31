@@ -428,8 +428,8 @@ entering a frequency such as `145500` for 145.500 MHz.
 
 ### Channels and settings with CHIRP
 
-Use [`f4hwn.chirp.tk11.v8.0.0.py`](https://github.com/armel/uv-k1-k5v3-chirp-driver/blob/d271cedd8918aa74c518034c6ae6c460b9b778ec/f4hwn.chirp.tk11.v8.0.0.py)
-from the [F4HWN CHIRP driver repository](https://github.com/armel/uv-k1-k5v3-chirp-driver).
+Use `f4hwn.chirp.tk11.v8.0.0.py`, attached to the
+[v8.0.0 release](https://github.com/armel/uv-tk11-firmware-custom/releases/tag/v8.0.0).
 Select **Help → Developer Mode**, then **File → Load Module**. With the radio
 running Fusion normally, choose **Quansheng → TK11 (F4HWN Fusion)**.
 
