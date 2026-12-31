@@ -134,6 +134,7 @@ def title(value):
 SIMPLE = {
     "my_call": ("MyCall", lambda v: text(v).upper()), "aprs_rx": ("AprsRx", truth),
     "aprs_ack": ("AprsAk", truth), "aprs_bcn": ("AprsBn", truth),
+    "rf_log": ("RfLog", truth), "set_fnt": ("gSetting_set_fnt", index),
     "set_contrast": ("gSetting_set_ctr", number),
     "set_inv": ("gSetting_set_inv", index), "set_lck": ("gSetting_set_lck", index), "set_met": ("gSetting_set_met", index),
     "set_gui": ("gSetting_set_gui", index), "set_tmr": ("gSetting_set_tmr", index), "set_off_tmr": ("gSetting_set_off", index),
@@ -207,6 +208,10 @@ def expected(elements: dict) -> dict:
             minutes, seconds = (re.search(rf"(\d+) {unit}", str(value)) for unit in ("min", "sec"))
             total = (int(minutes[1]) * 60 if minutes else 0) + (int(seconds[1]) if seconds else 0)
             want["TX_TIMEOUT_TIMER"] = str(total // 5 - 1)
+        elif name == "vox":                             # off: the radio keeps the level
+            want["VOX_SWITCH"] = str(int(index(value) > 0))
+            if index(value):
+                want["VOX_LEVEL"] = str(index(value) - 1)
         elif name == "slDef":
             want["SCAN_LIST_DEFAULT"] = str({"ALL": 25, "MIX": 26}.get(str(value), index(value) + 1))
         else:

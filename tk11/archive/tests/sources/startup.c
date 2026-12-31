@@ -55,6 +55,15 @@ int main(int argc, char **argv) {
     SHOW(gSetting_set_ptt); SHOW(gSetting_set_scn); SHOW(gSetting_set_sav); SHOW(gSetting_set_tot); SHOW(gSetting_set_eot);
     SHOW(gSetting_set_inv); SHOW(gSetting_set_lck); SHOW(gSetting_set_met); SHOW(gSetting_set_gui); SHOW(gSetting_set_ctr);
     SHOW(gSetting_set_tmr); SHOW(gSetting_set_off);
+#ifdef ENABLE_VOX
+    EEPROM(VOX_SWITCH); EEPROM(VOX_LEVEL);
+#endif
+#ifdef ENABLE_FEAT_F4HWN_SET_FNT
+    SHOW(gSetting_set_fnt);
+#endif
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    printf("RfLog=%d\n", SETTINGS_FetchRfLog());
+#endif
     for (int i = 0; i < 7; i++) printf("dBmCorrTable[%d]=%d\n", i, dBmCorrTable[i]);
     for (int i = 0; i < 48; i++) printf("gFM_Channels[%d]=%u\n", i, gFM_Channels[i]);
     for (int i = 0; i < 24; i++) printf("gListName[%d]=%.3s\n", i, (const char *)gListName[i]);
