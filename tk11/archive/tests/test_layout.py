@@ -46,9 +46,9 @@ def configs() -> dict:
             for n, b in zip("M12", range(L["CONFIGS_BASE"], sum(zone_size("CONFIGS")), L["CONFIG_SIZE"]), strict=True)}
 
 
-RESERVED = {n: zone(n) for n in ("WORKSPACE", "RXTX_LOG")}      # not used yet
+RESERVED = {"WORKSPACE": zone("WORKSPACE")}
 MULTIBOOT = {**slots(), **configs(), "MB_STATE": zone("MB_STATE")}
-KEPT = {"bootloader": (0, 0x8000), **MULTIBOOT, **{n: zone(n) for n in ("PROGRAM", "DIRECTORY", "CALIBRATION", "STOCK", "STOCK_SOUND", "APRS_LOG", "FREE", "APP_POOL", "APP_JOURNAL", "OTHERS")}}
+KEPT = {"bootloader": (0, 0x8000), **MULTIBOOT, **{n: zone(n) for n in ("PROGRAM", "DIRECTORY", "CALIBRATION", "STOCK", "STOCK_SOUND", "RXTX_LOG", "APRS_LOG", "FREE", "APP_POOL", "APP_JOURNAL", "OTHERS")}}
 
 
 def no_overlap() -> str:
@@ -107,7 +107,7 @@ def tool_agrees() -> str:
     assert areas[0][0] == 0 and areas[-1][1] == L["FLASH_SIZE"]
     assert all(a[1] == b[0] for a, b in zip(areas, areas[1:])), "hole or overlap"
     for area in ((*zone("SLOTS"), "slots M, 1, 2"), (*zone("CONFIGS"), "configs M, 1, 2"), (*zone("FREE"), "free"),
-                 (*zone("APRS_LOG"), "APRS log"), (*zone("APP_POOL"), "overlay apps"), (*zone("PROGRAM"), "running firmware")):
+                 (*zone("RXTX_LOG"), "RX/TX log"), (*zone("APRS_LOG"), "APRS log"), (*zone("APP_POOL"), "overlay apps"), (*zone("PROGRAM"), "running firmware")):
         assert area in areas, area
     for name, (start, end) in RESERVED.items():
         area = next(a for a in areas if a[0] <= start < a[1])

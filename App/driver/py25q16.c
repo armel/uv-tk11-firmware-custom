@@ -39,7 +39,7 @@
  * sector. Later starts look for that directory, and bring to its place in the layout
  * any listed sector that is elsewhere, see DirectoryMove(). A sector that is
  * not listed in a valid directory is never erased, except in the zones of the slots,
- * configs and apps once they are ours, and those of IsSpare(), on request from a
+ * configs, logs and apps once they are ours, and those of IsSpare(), on request from a
  * computer that has a copy of them.
  */
 
@@ -95,6 +95,9 @@ static uint16_t gDirectorySector;
 static uint8_t  gDirectoryPage;         // of the current record
 static uint16_t gFlashSectors;          // 0 until the size is known
 static bool     gPersistent;
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+static uint8_t  gRfLogSectors;
+#endif
 static bool     gFirstUse;
 static bool     gCalibrationBlank = true;
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
@@ -231,7 +234,7 @@ static bool FlashProgramPage(uint32_t Address, uint8_t *pPage)
     return true;
 }
 
-#if defined(ENABLE_FEAT_F4HWN_FREE_SECTOR) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT)
+#if defined(ENABLE_FEAT_F4HWN_FREE_SECTOR) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT) || defined(ENABLE_FEAT_F4HWN_RXTX_LOG)
 /* Within one page. Whole pages only: writes the rest of this one again, as it is. */
 static bool FlashProgramPart(uint32_t Address, const void *pData, uint32_t Size)
 {
@@ -766,6 +769,9 @@ void PY25Q16_Init()
 
     gFirstUse   = true;
     gPersistent = false;
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    gRfLogSectors = 0;
+#endif
 
     if (SpiFlashGetInfo(&info) == 0 && info.Capacity >= FLASH_SIZE_MIN)
     {
@@ -791,7 +797,7 @@ bool PY25Q16_ReadFactory(uint32_t Address, void *pBuffer, uint32_t Size)
            SpiFlashRead(Address, pBuffer, Size) == 0;
 }
 
-#if defined(ENABLE_FEAT_F4HWN_FLASH_READ) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT)
+#if defined(ENABLE_FEAT_F4HWN_FLASH_READ) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT) || defined(ENABLE_FEAT_F4HWN_RXTX_LOG)
 bool PY25Q16_ReadPhysical(uint32_t Address, void *pBuffer, uint32_t Size)
 {
     const uint32_t end = gFlashSectors * SECTOR_SIZE;
@@ -801,11 +807,46 @@ bool PY25Q16_ReadPhysical(uint32_t Address, void *pBuffer, uint32_t Size)
 }
 #endif
 
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+_Static_assert(LAYOUT_RXTX_LOG_SIZE == 8u * SECTOR_SIZE, "one RF log sector per bit");
+
+static uint8_t RfLogBit(uint32_t address)
+{
+    const uint32_t offset = address - LAYOUT_RXTX_LOG_BASE;
+    return offset < LAYOUT_RXTX_LOG_SIZE ? 1u << (offset / SECTOR_SIZE) : 0;
+}
+
+bool PY25Q16_ClaimRfLogSector(uint32_t Address)
+{
+    const uint8_t bit = RfLogBit(Address);
+    if (!bit || Address % SECTOR_SIZE || !gPersistent || IsListed(Address / SECTOR_SIZE))
+        return false;
+    gRfLogSectors |= bit;
+    return true;
+}
+
+bool PY25Q16_ProgramRfLog(uint32_t Address, const void *pBuffer, uint32_t Size)
+{
+    return (gRfLogSectors & RfLogBit(Address)) && Size <= PAGE_SIZE - Address % PAGE_SIZE &&
+           FlashProgramPart(Address, pBuffer, Size);
+}
+
+bool PY25Q16_EraseRfLogSector(uint32_t Address)
+{
+    return (gRfLogSectors & RfLogBit(Address)) && Address % SECTOR_SIZE == 0 &&
+           FlashEraseSector(Address);
+}
+#endif
+
 #if defined(ENABLE_FEAT_F4HWN_FREE_SECTOR) || defined(ENABLE_FEAT_F4HWN_MEMORY_MAP) || \
     defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
-/* One of the 14 sectors that hold the settings of this firmware, or a slot or config in use */
+/* A sector in use by the settings, RF log, firmware slots or configs. */
 static bool IsOurs(uint32_t Sector)
 {
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    if (gRfLogSectors & RfLogBit(Sector * SECTOR_SIZE))
+        return true;
+#endif
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     if (MB_OwnsAddress(Sector * SECTOR_SIZE))
         return true;

@@ -441,6 +441,7 @@ enum {
 #define APP_RFLOG_SLOTS         1024u
 #define APP_RFLOG_STATE_ON      0x01u  /* RfLog on: RX and TX are logged     */
 #define APP_RFLOG_STATE_TRAFFIC 0x02u  /* at least one RX/TX row is held     */
+#define APP_RFLOG_STATE_UNAVAILABLE 0x04u /* flash occupied or I/O error     */
 #define APP_RFLOG_TX            0x01u  /* entry flags                        */
 #define APP_RFLOG_MONITOR       0x04u  /* RX opened by MONITOR               */
 #define APP_RFLOG_SESSION       0x08u  /* session marker                     */

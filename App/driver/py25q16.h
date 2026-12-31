@@ -48,8 +48,16 @@ void PY25Q16_SectorErase(uint32_t Address);
 bool PY25Q16_ReadFactory(uint32_t Address, void *pBuffer, uint32_t Size);
 
 /* Any part of the flash, by physical address: bootloader, program, settings.
- * For the serial port only. False beyond the end, or when the read fails. */
+ * False beyond the end, or when the read fails. */
 bool PY25Q16_ReadPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
+
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+/* The logger claims each sector after checking its records. Writes within
+ * one page only clear bits. Recycling a sector requires an explicit erase. */
+bool PY25Q16_ClaimRfLogSector(uint32_t Address);
+bool PY25Q16_ProgramRfLog(uint32_t Address, const void *pBuffer, uint32_t Size);
+bool PY25Q16_EraseRfLogSector(uint32_t Address);
+#endif
 
 /* Erases, or writes back, a sector that holds something left over (tk11/tools/free_sector.py):
  * 0x0A2000, or one in the zones of this firmware, where the original firmware or an earlier

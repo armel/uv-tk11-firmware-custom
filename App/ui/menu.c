@@ -21,6 +21,9 @@
 #include "../app/action.h"
 #include "../app/dtmf.h"
 #include "../app/menu.h"
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+#include "../app/rxtx_log.h"
+#endif
 #include "../bitmaps.h"
 #include "../board.h"
 #include "../dcs.h"
@@ -1239,12 +1242,17 @@ void UI_DisplayMenu(void)
             MENU_SET_CHOICES(gSubMenu_OFF_ON);
             goto copy_menu_choice;
 
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+        case MENU_RF_LOG:
+            if (!RXTX_LOG_IsAvailable()) {
+                strcpy(String, "N/A");
+                break;
+            }
+            // fall through
+#endif
         case MENU_APRS:
         case MENU_APRS_ACK:
         case MENU_APRS_BCN:
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
-        case MENU_RF_LOG:
-#endif
             MENU_SET_CHOICES(gSubMenu_OFF_ON);
             goto copy_menu_choice;
 

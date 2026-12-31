@@ -179,8 +179,8 @@ a small one of its own: it keeps its fonts, icons and texts, and needs no asset 
     <tr><td><strong>Multiboot</strong></td><td>slots M, 1, 2, 3, 4<br>128 KB each</td><td>slots M, 1, 2<br>192 KB each</td><td>An image can be 188 KB instead of 118.</td></tr>
     <tr><td><strong>Firmware assets</strong></td><td>5 × 16 KB</td><td>none</td><td>They stay in the program.</td></tr>
     <tr><td><strong>Multiconfig</strong></td><td>configs M, 1, 2, 3, 4<br>64 KB each</td><td>configs M, 1, 2<br>44 KB each</td><td>Exactly the 11 sectors a config uses; a log of the changes fills 7 of the 9 KB left inside them. The calibration and the logo stay shared.</td></tr>
-    <tr><td><strong>Overlay apps</strong></td><td>192 pages of 4 KB</td><td>129 pages of 4 KB, in one piece, then a page for the journal</td><td>The 24 apps built here take 101 pages, 47 of them for Bad Apple alone.</td></tr>
-    <tr><td><strong>Logs</strong></td><td>RX/TX 32 KB, APRS 8 KB</td><td>the same</td><td>The RX/TX one is not used yet.</td></tr>
+    <tr><td><strong>Overlay apps</strong></td><td>192 pages of 4 KB</td><td>129 pages of 4 KB, in one piece, then a page for the journal</td><td>The 25 apps built here take 103 pages, 47 of them for Bad Apple alone.</td></tr>
+    <tr><td><strong>Logs</strong></td><td>RX/TX 32 KB, APRS 8 KB</td><td>the same</td><td>Enable RfLog in the Radio menu to record RX and TX.</td></tr>
     <tr><td><strong>Multiboot state, workspace</strong></td><td>8 KB and 4 KB</td><td>the same</td><td></td></tr>
   </tbody>
 </table>
@@ -333,8 +333,8 @@ The <a href="../../README.md">README</a> has the list.</p>
 "use strict";
 
 /* To update after a build: size of build/Fusion/f4hwn.fusion.bin, and _end in the .map */
-const FIRMWARE_BYTES = 116584;
-const RAM_END = 0x20006058;
+const FIRMWARE_BYTES = 120440;
+const RAM_END = 0x20006088;
 
 /* Output of tk11/tools/memory_map.py on a radio, 32 sectors per line, after freeing 0x156000 and
  * before the build that moves the settings to their place:
@@ -359,7 +359,7 @@ const LAYOUT = [
   [0x0B0000, 0x0B1000, "fusion", "Directory", "The list of the 13 data sectors."],
   [0x0B1000, 0x0B3000, "fusion", "Calibration and logo of Fusion", "Shared by all configs."],
   [0x0B3000, 0x0B5000, "fusion", "Multiboot, state", "Which slot and which config are active. Two sectors written in turn, so that a power cut never loses both."],
-  [0x0B5000, 0x0BD000, "plan", "RX/TX log", "1024 entries of 32 bytes on the UV-K1."],
+  [0x0B5000, 0x0BD000, "fusion", "RX/TX log", "1024 entries of 32 bytes, including session markers. RF Log shows the latest 512 receptions and transmissions."],
   [0x0BD000, 0x0BF000, "fusion", "APRS log", "The last frames received."],
   [0x0BF000, 0x0C0000, "plan", "Workspace", "A sector being received, before it replaces the good one."],
   [0x0C0000, 0x0C5000, "maybe", "Free", "20 KB without any use yet."],
@@ -587,7 +587,7 @@ for (const kb of [0, 32, 64, 96, 128])
 $("figures").innerHTML = [
   ["Memory channels", "1024", "already there, in 36 KB of flash", "fusion"],
   ["Room left for the program", size(PROGRAM.end - PROGRAM.start - FIRMWARE_BYTES), `of ${size(PROGRAM.end - PROGRAM.start)}, what a multiboot slot can hold`, "free"],
-  ["Flash reserved for later", size(ZONES.reduce((sum, zone) => sum + (zone.kind === "plan" ? zone.end - zone.start : 0), 0)), "RX/TX log and workspace", "fusion"],
+  ["Flash reserved for later", size(ZONES.reduce((sum, zone) => sum + (zone.kind === "plan" ? zone.end - zone.start : 0), 0)), "Transaction workspace", "fusion"],
   ["Free SRAM", size(RAM_LIMIT - ramUsed), "of the 32 KB allowed; the radio has 128", "free"],
 ].map(([label, value, note, kind]) =>
   `<div style="--mark:var(--${kind})"><dt>${label}</dt><dd class="value">${value}</dd><dd class="note">${note}</dd></div>`).join("");

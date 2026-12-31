@@ -57,6 +57,7 @@ uint32_t RXTX_LOG_SendK5ViewerHistoryPage(uint32_t beforeSeq, void (*send)(const
 #endif
 
 void RXTX_LOG_Init(void);
+bool RXTX_LOG_IsAvailable(void);
 bool RXTX_LOG_IsEnabled(void);          // the RfLog setting
 void RXTX_LOG_SetEnabled(bool on);      // RfLog menu: saves the setting
 void RXTX_LOG_ReloadSetting(void);      // SetCfg: the new config bank's RfLog

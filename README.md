@@ -214,10 +214,10 @@ The original app notes refer to UV-K1 hardware and test fixtures. The TK11
 tests are in [tk11/archive/tests](tk11/archive/tests/).
 
 ```bash
-./compile-app.sh                # 24 apps for the default Fusion preset
+./compile-app.sh                # 25 apps for the default Fusion preset
 ./compile-app.sh aprs pocsagrx  # or choose one or more by folder name
 ./compile-app.sh fm spectrum    # just BroadcastFM.app and Spectrum.app
-./compile-app.sh flashmap
+./compile-app.sh flashmap rflog
 ```
 
 The output goes to `build/Apps/`. `./compile-app.sh All` selects the same apps
@@ -225,13 +225,13 @@ as a build without arguments. The script works in a temporary directory.
 The single [APRS](App/apps/aprs/) target includes RX, TX, messages, the editor
 and the digipeater. Its only output is `APRS.app`.
 
-**Install them.** The 24 apps together take 101 pages of 4 KB, 47 of them for Bad Apple.
+**Install them.** The 25 apps together take 103 pages of 4 KB, 47 of them for Bad Apple.
 The TK11 has 129 pages, so they all fit. Switch the radio on normally
 and install the files you want from the main screen.
 
 ```bash
 tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX build/Apps/POCSAGRX.app
-tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX build/Apps/FlashMap.app
+tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX build/Apps/FlashMap.app build/Apps/RFLog.app
 ```
 
 Without any app, it lists what is installed. To remove some:
@@ -268,9 +268,12 @@ tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX 
 | `badapple`, `breakout`, `cube3d`, `minesweeper`, `plasma`, `rapidroll`, `resistor`, `snake`, `sokoban`, `spaceimpact`, `tetris` | Games, demos and tools. |
 | `fm` | Broadcast FM with 48 presets. A failed transfer to the FM receiver no longer counts as a station during a scan. |
 | [flashmap](App/apps/flashmap/) | Read the TK11 flash by zone, in hex or text. Use the TK11 build of this app. |
+| [rflog](App/apps/rflog/) | View and clear the RX/TX history. Enable recording in **Radio → RfLog** (off by default). |
 
-Update Fusion before installing FlashMap. Open the Apps menu with F then 7.
+Update Fusion before installing FlashMap or RF Log. Open the Apps menu with F then 7.
 FlashMap reads the physical layout. Config M can temporarily have sectors elsewhere.
+RfLog is set per config. All configs share the same history of up to 512 receptions
+and transmissions. The firmware also exports the log to K5Viewer.
 
 ### Other UV-K1 apps
 
@@ -279,7 +282,7 @@ The following UV-K1 v8.0.0 apps have known limitations on the TK11.
 - **12 open but receive silence.** They need the received audio.
   ACARS RX, AF Scope, AF Spectro, AIS RX, ATIS RX, DSC RX, Sig Finder and
   the five Sonde apps listed below. The installer warns about each of them.
-- **Two lack a dependency.** RF Log needs the resident RX/TX log. CW Mem Edit needs CW Mem.
+- CW Mem Edit needs CW Mem.
 - **13 are refused**, with the reason. CW Keyer, CW Mem, CW Trainer, CW USB, EPIRB 406,
   Hell Maze and Scan 406 use the registers of the UV-K1's chip. AirCopy, the UV-K1 build of FlashMap, KISS TNC,
   PMR446, SSTV and SystemInfo need a function that this port does not offer.
@@ -411,7 +414,7 @@ functions that this port does not have.
 - **Overlay apps**, but not all of them (see above).
 - **No asset packs.** On the UV-K1, fonts, icons, menu labels and QR codes had to leave the small flash of the microcontroller.
   Here the program runs from the large one: they stay in it.
-- **Left out:** USB, AirCopy, RX/TX log, voice, VOX, NOAA,
+- **Left out:** USB, AirCopy, voice, VOX, NOAA,
   DTMF calling, 1750 Hz.
 
 ## Settings storage
@@ -419,7 +422,7 @@ functions that this port does not have.
 The 2 MB flash memory is shared with the program and the data of the original
 firmware. On its first start the firmware takes 14 sectors of 4 KB, each at its place in
 the layout below, or in a page of the overlay apps when that place is not blank.
-Apart from the apps, the slots and the configs, it only ever writes there, unless a computer asks to free
+Apart from the apps, the logs, the slots and the configs, it only ever writes there, unless a computer asks to free
 a sector (see above). A slot or a config is only used if its place is entirely blank. Settings that an earlier build left elsewhere are moved to
 their place at the first start of this one: each sector is copied and checked before the old
 one is erased, so that a power cut never loses them. That is a one-way trip: an earlier build
@@ -442,7 +445,7 @@ or interrupt a full sector erase. The extra write time needs measuring on hardwa
 ## Flash layout
 
 It follows the [map of the UV-K1](https://armel.github.io/flash-map/), with fewer slots and configs, and more room
-for the program and the apps. The workspace and RX/TX log remain reserved.
+for the program and the apps. The transaction workspace remains reserved.
 The addresses are in [`App/driver/flash_layout.h`](App/driver/flash_layout.h).
 
 | Addresses | Use | Size |
@@ -455,7 +458,7 @@ The addresses are in [`App/driver/flash_layout.h`](App/driver/flash_layout.h).
 | `0x0B0000`-`0x0B0FFF` | Directory of the settings | 4 KB |
 | `0x0B1000`-`0x0B2FFF` | Calibration and logo of Fusion | 8 KB |
 | `0x0B3000`-`0x0B4FFF` | Multiboot state: the slot that runs, the config in use | 8 KB |
-| `0x0B5000`-`0x0BCFFF` | *Reserved:* RX/TX log | 32 KB |
+| `0x0B5000`-`0x0BCFFF` | RX/TX log shared by all configs | 32 KB |
 | `0x0BD000`-`0x0BEFFF` | APRS log: the last frames received | 8 KB |
 | `0x0BF000`-`0x0BFFFF` | *Reserved:* workspace for transactions | 4 KB |
 | `0x0C0000`-`0x0C4FFF` | Free | 20 KB |
@@ -583,7 +586,7 @@ log on 2400 simulated radios, including a cut between the two writes. Power cuts
 occupied places were not tried on a radio: copy the whole flash (see above) before flashing.
 
 The overlay apps were tested on a simulated TK11: the whole firmware, compiled for a computer
-that runs ARM code, with a made-up flash, screen, keypad and cable. The 24 default apps open there, take keys
+that runs ARM code, with a made-up flash, screen, keypad and cable. The 25 default apps open there, take keys
 and leave without a crash. Shortcut tests cover missing apps and changes of slot.
 Three apps made to crash, power cuts, a noisy line and
 pages already in use were tried as well. The simulator catches the crash its own way: the

@@ -30,7 +30,7 @@
  *   0x0B0000  directory of the settings                          4 KB  in use
  *   0x0B1000  calibration, boot logo                             8 KB  in use
  *   0x0B3000  multiboot state A and B                            8 KB  in use
- *   0x0B5000  RX/TX log                                         32 KB  reserved
+ *   0x0B5000  RX/TX log                                         32 KB
  *   0x0BD000  APRS RX log                                        8 KB  in use
  *   0x0BF000  transaction workspace (AirCopy, app updates)       4 KB  reserved
  *   0x0C0000  free                                              20 KB

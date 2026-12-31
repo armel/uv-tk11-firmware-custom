@@ -47,9 +47,9 @@ SECTORS = {
     LOGO: "start-up logo of the original firmware",
 }
 
-# What --all clears. Not the log of APRS nor the journal of the apps: the firmware starts
-# them again by itself when what they hold makes no sense.
-ZONES = [area for area in AREAS if area[2].startswith(("reserved", "free", "slots", "configs", "overlay apps"))]
+# Candidates for --all. leftovers() skips RF log sectors claimed by Fusion,
+# including when logging is off. Only foreign sectors can be freed.
+ZONES = [area for area in AREAS if area[2].startswith(("RX/TX log", "reserved", "free", "slots", "configs", "overlay apps"))]
 
 
 class Editor(Survey):

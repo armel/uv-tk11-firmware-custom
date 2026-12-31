@@ -90,11 +90,11 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     // Not mapped, for documentation only (the EEPROM API uses 16-bit
     // addresses and could not reach a 32 KB window anyway):
     //
-    // 0x188000 -> 0x18A000: APRS RX log * 8 KB / 2 sectors
+    // 0x0BD000 -> 0x0BF000: APRS RX log * 8 KB / 2 sectors
     //                       (ENABLE_FEAT_F4HWN_APRS, accessed directly by
     //                       app/aprs.c, not through this layer)
     //
-    // 0x018000 -> 0x020000: RX/TX append-only log * 32 KB / 8 sectors
+    // 0x0B5000 -> 0x0BD000: RX/TX circular log * 32 KB / 8 sectors
     //                       (ENABLE_FEAT_F4HWN_RXTX_LOG, accessed directly
     //                       by app/rxtx_log.c, not through this layer)
 };

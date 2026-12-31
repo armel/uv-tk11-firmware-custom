@@ -280,6 +280,39 @@ def flashmap() -> None:
           for x, run in zip((b"A", b"B"), (a, b))))
 
 
+def rflog() -> None:
+    """Use the Radio menu and actual monitor and PTT keys on a simulated TK11."""
+    start, end = 0x0B5000, 0x0BD000
+    flash, done = installed(BASE, APPS / "RFLog.app", name="log-install")
+    check("RF Log starts off", done.returncode == 0 and flash[start:end] == b"\xff" * (end - start), done.stderr)
+    keys = ("MENU", "UP", "UP", "UP", "MENU", "UP", "MENU", "DOWN", "MENU", "EXIT", "EXIT")
+    on = Run(WORK, flash, [(3500 + 400 * i, "key", k) for i, k in enumerate(keys)] + [(8800, "off")], "log-on")
+    traffic = Run(WORK, on.flash, [(3500, "key", "SIDE1"), (5450, "key", "SIDE1"), (7000, "key", "PTT", 1800),
+                                   (10100, "key", "F"), (10500, "key", "7"), (10900, "key", "MENU"),
+                                   (11700, "shot", "all"), (12000, "key", "STAR"), (12400, "shot", "meter"),
+                                   (12800, "key", "MENU"), (13200, "shot", "rx"), (13600, "key", "MENU"),
+                                   (14000, "shot", "tx"), (14500, "key", "EXIT"), (15100, "off")], "log-rxtx")
+    rows = [traffic.flash[a:a + 32] for a in range(start, start + 96, 32)]
+    check("session marker, monitor RX and TX in config M", [r[12] for r in rows] == [8, 0x24, 0x21] and
+          all(r[20:24] == b"RFL1" and r[-1] == 0xA5 for r in rows) and
+          rows[1][:4] == rows[2][:4] != bytes(4) and changed(on.flash, traffic.flash) <= {start, JOURNAL},
+          str([r.hex() for r in rows]))
+    check("RF Log filters and meter", len(set(traffic.shots.values())) == 4, traffic.log)
+    clear = [(4300, "key", "MENU"), (5000, "shot", "before"), (5500, "key", "MENU", 900), (6600, "shot", "ask"),
+             (7000, "key", "MENU", 900), (8300, "shot", "after"), (8700, "key", "EXIT"), (9500, "off")]
+    saved = play(traffic.flash, "log-clear", clear)
+    check("RF Log survives a restart and clears on two long presses", len(set(saved.shots.values())) == 3 and
+          saved.flash[start:end] == flash[start:end] and changed(traffic.flash, saved.flash) <= {start, JOURNAL}, saved.log)
+    foreign = traffic.flash[:end - 4] + b"old!" + traffic.flash[end:]
+    blocked = play(foreign, "log-busy", clear)
+    check("foreign data even after blank rows prevents both logging and clearing", len(set(blocked.shots.values())) == 1
+          and blocked.shots["before"] != saved.shots["after"] and changed(foreign, blocked.flash) <= {JOURNAL}, blocked.log)
+    torn = traffic.flash[:start + 95] + b"\xff" + traffic.flash[start + 96:]
+    after = Run(WORK, torn, [(4000, "off")], "log-interrupted").flash
+    check("restart skips a record without its commit byte", after[start:start + 96] == torn[start:start + 96]
+          and after[start + 108] == 8 and after[start + 127] == 0xA5)
+
+
 def one_by_one(path: Path):
     flash, done = installed(BASE, path)
     if done.returncode:
@@ -307,7 +340,7 @@ MAIN = Run(WORK, FLASH, [(4500, "shot", "main"), (5000, "off")], name="plain").s
 with ThreadPoolExecutor(8) as threads:
     groups = [threads.submit(group) for group in (installation, noise, late_answers, foreign_pages, fm_radio,
                                                   shortcuts, spectrum_conversion, games, resume, crashes, power_cuts,
-                                                  flashmap)]
+                                                  flashmap, rflog)]
     done = list(threads.map(one_by_one, apps))
     for group in groups:
         group.result()

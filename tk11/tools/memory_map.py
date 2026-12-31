@@ -63,7 +63,7 @@ AREAS = (
     (0x0B0000, 0x0B1000, "directory of the settings"),
     (0x0B1000, 0x0B3000, "calibration and logo of Fusion"),
     (0x0B3000, 0x0B5000, "multiboot state"),
-    (0x0B5000, 0x0BD000, "reserved: RX/TX log"),
+    (0x0B5000, 0x0BD000, "RX/TX log"),
     (0x0BD000, 0x0BF000, "APRS log"),
     (0x0BF000, 0x0C0000, "reserved: workspace"),
     (0x0C0000, 0x0C5000, "free"),
@@ -177,7 +177,7 @@ def show_flash(sectors: list, layout: int) -> None:
         return "F" if value & OURS else "#" if value else "."
 
     print(f"\nFlash: {kb(len(sectors) * SECTOR)}, one character per 4 KB sector")
-    print("  . blank   # not blank   F settings of Fusion   ? cannot be read\n")
+    print("  . blank   # not blank   F in use by Fusion   ? cannot be read\n")
     for i in range(0, len(sectors), PER_LINE):
         print(f"  {i * SECTOR:#08x}  {''.join(map(symbol, sectors[i:i + PER_LINE]))}")
 
