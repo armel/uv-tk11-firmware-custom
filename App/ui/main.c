@@ -1511,7 +1511,7 @@ void UI_DisplayMain(void)
     UI_DisplayUnlockKeyboard(isMainOnly() ? 5 : 3);
 #endif
 
-    unsigned int activeTxVFO = gRxVfoIsActive ? gEeprom.RX_VFO : gEeprom.TX_VFO;
+    const unsigned int activeTxVFO = RADIO_GetActiveTxVfo();
 
     for (unsigned int vfo_num = 0; vfo_num < 2; vfo_num++)
     {
@@ -2119,7 +2119,7 @@ void UI_DisplayMain(void)
                 }
                 */
 
-                uint8_t currentPower = gRxVfo->OUTPUT_POWER;
+                uint8_t currentPower = displayVfo->OUTPUT_POWER;
 
                 if(currentPower == OUTPUT_POWER_USER)
                     Level = gSetting_set_pwr;

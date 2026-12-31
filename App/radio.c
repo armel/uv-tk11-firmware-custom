@@ -52,6 +52,7 @@ VFO_Info_t    *gRxVfo;
 VFO_Info_t    *gCurrentVfo;
 DCS_CodeType_t gCurrentCodeType;
 VfoState_t     VfoState[2];
+static uint8_t transmitVfoIndex;
 
 const char gModulationStr[MODULATION_UKNOWN][4] = {
     [MODULATION_FM]="FM",
@@ -793,10 +794,7 @@ void RADIO_ApplyOffset(VFO_Info_t *pInfo)
 
 static void RADIO_SelectCurrentVfo(void)
 {
-    // if crossband is active and DW not the gCurrentVfo is gTxVfo (gTxVfo/TX_VFO is only ever changed by the user)
-    // otherwise it is set to gRxVfo which is set to gTxVfo in RADIO_SelectVfos
-    // so in the end gCurrentVfo is equal to gTxVfo unless dual watch changes it on incomming transmition (again, this can only happen when XB off)
-    // note: it is called only in certain situations so could be not up-to-date
+    // Outside manual TX, cross-band without dual watch has a separate TX line.
     gCurrentVfo = (gEeprom.CROSS_BAND_RX_TX == CROSS_BAND_OFF || gEeprom.DUAL_WATCH != DUAL_WATCH_OFF) ? gRxVfo : gTxVfo;
 }
 
@@ -1105,7 +1103,7 @@ static void RADIO_SetTxParametersEx(bool fm)
     BK4819_SetFrequency(gCurrentVfo->pTX->Frequency);
 
     // TX compressor
-    BK4819_SetCompander((gRxVfo->Modulation == MODULATION_FM && (gRxVfo->Compander == 1 || gRxVfo->Compander >= 3)) ? gRxVfo->Compander : 0);
+    BK4819_SetCompander((gCurrentVfo->Modulation == MODULATION_FM && (gCurrentVfo->Compander == 1 || gCurrentVfo->Compander >= 3)) ? gCurrentVfo->Compander : 0);
 
     BK4819_PrepareTransmit();
 
@@ -1295,9 +1293,7 @@ void RADIO_SetVfoState(VfoState_t State)
         VfoState[0] = VFO_STATE_VOLTAGE_HIGH;
         VfoState[1] = VFO_STATE_TX_DISABLE;
     } else {
-        // 1of11
-        const unsigned int vfo = (gEeprom.CROSS_BAND_RX_TX == CROSS_BAND_OFF) ? gEeprom.RX_VFO : gEeprom.TX_VFO;
-        VfoState[vfo] = State;
+        VfoState[transmitVfoIndex] = State;
     }
 
     gVFOStateResumeCountdown_500ms = (State == VFO_STATE_NORMAL) ? 0 : vfo_state_resume_countdown_500ms;
@@ -1325,39 +1321,43 @@ static const char *TxRefusal(void)
 }
 #endif
 
-void RADIO_PrepareTX(void)
+static uint8_t AutomaticTxVfo(void)
+{
+    const bool reply = gEeprom.DUAL_WATCH != DUAL_WATCH_OFF &&
+                       gEeprom.CROSS_BAND_RX_TX == CROSS_BAND_OFF && gRxVfoIsActive;
+    return reply ? gEeprom.RX_VFO : gEeprom.TX_VFO;
+}
+
+uint8_t RADIO_GetActiveTxVfo(void)
+{
+    // Also show a refusal on the requested line in single-VFO mode.
+    if (gCurrentFunction == FUNCTION_TRANSMIT ||
+        (gPttIsPressed && VfoState[transmitVfoIndex] != VFO_STATE_NORMAL))
+        return transmitVfoIndex;
+    return AutomaticTxVfo();
+}
+
+void RADIO_PrepareTX(PTT_Button_t ptt)
 {
     VfoState_t State = VFO_STATE_NORMAL;  // default to OK to TX
+    VFO_Info_t *const previousVfo = gCurrentVfo;
 
-    if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF)
-    {   // dual-RX is enabled
-
-        gDualWatchCountdown_10ms = dual_watch_count_after_tx_10ms;
-        gScheduleDualWatch       = false;
-
-        if (!gRxVfoIsActive)
-        {   // use the current RX vfo
-            gEeprom.RX_VFO = gEeprom.TX_VFO;
+    // PTT1 and PTT2 address the displayed A and B lines. VOX and the
+    // standalone 1750 Hz action keep Fusion's automatic reply selection.
+    if (ptt != PTT_NONE)
+        transmitVfoIndex = ptt == PTT_2 ? 1 : 0;
+    else
+        transmitVfoIndex = AutomaticTxVfo();
+    gCurrentVfo = &gEeprom.VfoInfo[transmitVfoIndex];
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
-            VFO_Info_t *fullWatchVfo = APP_GetFullWatchDisplayVfo(gEeprom.TX_VFO);
-            gRxVfo = fullWatchVfo != NULL ? fullWatchVfo : gTxVfo;
-#else
-            gRxVfo = gTxVfo;
+    VFO_Info_t *const foreground = APP_GetFullWatchDisplayVfo(transmitVfoIndex);
+    if (foreground != NULL)
+        gCurrentVfo = foreground;
 #endif
-            gRxVfoIsActive = true;
-        }
-
-        // let the user see that DW is not active
-        gDualWatchActive = false;
-        gUpdateStatus    = true;
-    }
-
-    RADIO_SelectCurrentVfo();
 
     if (TX_IsRefused(gCurrentVfo->pTX->Frequency, gCurrentVfo->TX_LOCK)) {
         // TX frequency not allowed
         State = VFO_STATE_TX_DISABLE;
-        gVfoConfigureMode = VFO_CONFIGURE;
     } else if (SerialConfigInProgress()) {
         // TX is disabled or config upload/download in progress
         State = VFO_STATE_TX_DISABLE;
@@ -1388,6 +1388,7 @@ void RADIO_PrepareTX(void)
         gTxRefusal = (State == VFO_STATE_TX_DISABLE) ? TxRefusal() : "TX DISABLE";
 #endif
         RADIO_SetVfoState(State);
+        gCurrentVfo = previousVfo;
 
 #ifdef ENABLE_TX1750
         gTx1750Active = false;
@@ -1400,7 +1401,20 @@ void RADIO_PrepareTX(void)
         return;
     }
 
-    // TX is allowed
+    // Hold for a reply on the keyed line. Combined cross-band and dual
+    // watch keeps its usual hold on the main line, independent of the PTT.
+    if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF) {
+        gDualWatchCountdown_10ms = dual_watch_count_after_tx_10ms;
+        gScheduleDualWatch = false;
+        const bool crossBand = gEeprom.CROSS_BAND_RX_TX != CROSS_BAND_OFF;
+        gEeprom.RX_VFO = crossBand ? gEeprom.TX_VFO : transmitVfoIndex;
+        gRxVfo = crossBand ? gTxVfo : gCurrentVfo;
+        gRxVfoIsActive = true;
+        gDualWatchActive = false;
+        gUpdateStatus = true;
+    }
+
+    RADIO_SetVfoState(VFO_STATE_NORMAL);
 
 #ifdef ENABLE_DTMF_CALLING
     if (gDTMF_ReplyState == DTMF_REPLY_ANI)
@@ -1475,12 +1489,13 @@ void RADIO_SendEndOfTransmission(void)
 
     // send the CTCSS/DCS tail tone - allows the receivers to mute the usual FM squelch tail/crash
     RADIO_SendCssTail();
+    RADIO_SelectCurrentVfo();
     RADIO_SetupRegisters(false);
 }
 
 void RADIO_PrepareCssTX(void)
 {
-    RADIO_PrepareTX();
+    RADIO_PrepareTX(PTT_NONE);
 
     SYSTEM_DelayMs(200);
 

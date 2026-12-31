@@ -111,7 +111,12 @@ class Run:
         lines, self.shots = [], {}
         for time, what, *more in events:
             if what == "key":
-                lines.append(f"{time} key {KEYS[more[0]]} {more[1] if len(more) > 1 else 100}")
+                button = more[0]
+                duration = more[1] if len(more) > 1 else 100
+                if button in ("PTT1", "PTT2"):
+                    lines.append(f"{time} ptt {button[-1]} {duration}")
+                else:
+                    lines.append(f"{time} key {KEYS[button]} {duration}")
             elif what in ("irq", "mic"):
                 lines.append(f"{time} {what} {more[0]}")
             elif what in ("burst", "break"):

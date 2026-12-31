@@ -22,6 +22,7 @@
 
 #include "dcs.h"
 #include "driver/bk4819.h"
+#include "driver/keyboard.h"
 #include "frequencies.h"
 
 enum {
@@ -142,7 +143,7 @@ extern VFO_Info_t    *gTxVfo;
 // The pointer follows gEeprom.RX_VFO
 extern VFO_Info_t    *gRxVfo;
 
-// Equal to gTxVfo unless dual watch changes it on incomming transmition (this can only happen when XB off and DW on)
+// During TX this is the actual transmitting VFO, independent of the selected line.
 extern VFO_Info_t    *gCurrentVfo;
 
 extern DCS_CodeType_t gCurrentCodeType;
@@ -175,7 +176,8 @@ void     RADIO_SetVfoState(VfoState_t State);
 #ifndef ENABLE_RX_ONLY
 extern const char *gTxRefusal;          // shown in place of TX DISABLE
 #endif
-void     RADIO_PrepareTX(void);
+uint8_t  RADIO_GetActiveTxVfo(void);
+void     RADIO_PrepareTX(PTT_Button_t ptt);
 void     RADIO_SendCssTail(void);
 void     RADIO_PrepareCssTX(void);
 void     RADIO_SendEndOfTransmission(void);

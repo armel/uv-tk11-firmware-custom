@@ -530,7 +530,16 @@ Inside these limits the menus work as on the UV-K1:
 - `TxTOut` is the longest transmission, from 30 seconds to 15 minutes, 1 minute by default. The radio was not tried for
   long at high power: watch how hot it gets.
 
-For a 1750 Hz repeater tone, hold PTT and press SIDE2. You can also assign `1750Hz` to a key.
+**PTT1 transmits on A and PTT2 on B**, regardless of the selected line. In single-VFO mode
+the screen temporarily shows the transmitting line. The A/B selection stays unchanged.
+Each button uses its own line's transmit frequency, shift, power, tones and locks.
+If that line cannot transmit, the radio gives a warning and stays in receive.
+
+Dual watch pauses on the transmitting line for a reply. Cross-band keeps its configured
+receive line, or the main line when combined with dual watch. In OnePush mode the first
+press selects the line and a second press on either PTT ends the transmission.
+
+For a 1750 Hz repeater tone, hold either PTT and press SIDE2. You can also assign `1750Hz` to a key.
 A short press sends one second of tone. A long press sends it until release or `TxTOut`.
 The `D ST` setting controls whether you hear it through the speaker.
 

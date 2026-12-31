@@ -97,6 +97,7 @@ static void FullWatchPromoteCurrentBackground(void);
 static bool flagSaveVfo;
 static bool flagSaveSettings;
 static bool flagSaveChannel;
+static PTT_Button_t pttButton;
 
 #if defined(ENABLE_TX1750) || defined(ENABLE_VOX)
 static bool txInputBlocked;
@@ -858,7 +859,7 @@ void APP_StartListening(FUNCTION_Type_t function)
 
         gScheduleDualWatch       = false;
 
-        // when crossband is active only the main VFO should be used for TX
+        // Cross-band keeps automatic replies on the main VFO.
         if(gEeprom.CROSS_BAND_RX_TX == CROSS_BAND_OFF)
             gRxVfoIsActive = true;
 
@@ -1071,7 +1072,8 @@ static void FullWatchPromoteCurrentBackground(void)
         gRxReceptionMode == RX_MODE_NONE ||
         gScanStateDir != SCAN_OFF ||
         gCssBackgroundScan ||
-        gFullWatchCurrentBackground >= gFullWatchBackgroundCount)
+        gFullWatchCurrentBackground >= gFullWatchBackgroundCount ||
+        gRxVfo != gFullWatchBackgroundVfo[gFullWatchCurrentBackground])
         return;
 
     const uint8_t background = gFullWatchCurrentBackground;
@@ -1686,9 +1688,17 @@ void CheckKeys(void)
 
 // -------------------- PTT ------------------------
 #ifdef ENABLE_FEAT_F4HWN
-    const bool pressed = GPIO_IsPttPressed();
+    const PTT_Button_t button = KEYBOARD_ReadPtt();
+    const bool pressed = button != PTT_NONE;
     const bool serialConfigInProgress = KEYBOARD_PttBlocked(pressed);
     const bool isPressed = pressed && !serialConfigInProgress;
+
+    // Require three samples of the same button. Once keyed, even a second
+    // button or a OnePush stop press must not change the transmit frequency.
+    if (!gPttIsPressed && button != pttButton) {
+        pttButton = button;
+        gPttDebounceCounter = 0;
+    }
 #else
     const bool serialConfigInProgress = SerialConfigInProgress();
     const bool isPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT) && !serialConfigInProgress;
@@ -1737,6 +1747,9 @@ void CheckKeys(void)
                     gPttIsPressed       = true;
                     gPttOnePushCounter = 1;
                     ProcessKey(KEY_PTT, true, false);
+                    // A refused TX or a scan stop needs no second press.
+                    if (gCurrentFunction != FUNCTION_TRANSMIT)
+                        gPttOnePushCounter = 3;
                 } 
                 else if (gPttOnePushCounter == 3)
                 {   // stop transmitting
@@ -2845,7 +2858,7 @@ Skip:
     }
 #endif
     if (gFlagPrepareTX) {
-        RADIO_PrepareTX();
+        RADIO_PrepareTX(Key == KEY_PTT ? pttButton : PTT_NONE);
         gFlagPrepareTX = false;
     }
 

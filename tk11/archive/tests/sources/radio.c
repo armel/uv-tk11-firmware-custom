@@ -7,6 +7,7 @@
  *     FLASH      content of the flash, 2 MB; written back when the radio is switched off
  *     SCENARIO   one event per line, times in ms since the power came on, in order:
  *                  TIME key N DURATION   a key, KEY_Code_t of driver/keyboard.h
+ *                  TIME ptt N DURATION   physical PTT 1 or 2, independent of the keypad
  *                  TIME shot FILE        what the screen shows: 1024 bytes, 8 rows of 128
  *                  TIME off              the power is cut: always the last line
  *     serial     the cable: standard input and output, in real time
@@ -87,7 +88,7 @@ void SpiMasterSendByte(uint8_t b) {
 /* ---- scenario ---- */
 static char script[8192]; static char *next = script;
 static uint32_t now, us;                /* since the power came on */
-static int key = KEY_INVALID; static uint32_t keyEnd, pttEnd;
+static int key = KEY_INVALID; static uint32_t keyEnd, pttEnd, ptt2End;
 static unsigned pendingBytes;
 static uint16_t irqMask, irqPending, irqStatus, reg31, micAmplitude;
 static uint32_t number(char **p) { uint32_t v = 0; while (**p == ' ') ++*p; while (**p >= '0' && **p <= '9') v = v * 10 + *(*p)++ - '0'; return v; }
@@ -103,6 +104,11 @@ static void events(void) {
             /* PTT is on the ADC, independent of the keypad (PTT + SIDE2). */
             if (button == KEY_PTT) pttEnd = until;
             else { key = button; keyEnd = until; }
+        }
+        else if (!strncmp(p, "ptt ", 4)) {
+            p += 4;
+            uint32_t *endTime = number(&p) == 2 ? &ptt2End : &pttEnd;
+            *endTime = now + number(&p);
         }
         else if (!strncmp(p, "shot", 4)) { uint8_t s[1024]; for (int i = 0; i < 1024; i++) s[i] = lcd[i / 128][i % 128 + 4]; save(p + 5, s, sizeof s); }
         else if (!strncmp(p, "mic ", 4)) { p += 4; micAmplitude = number(&p); }
@@ -197,7 +203,7 @@ void __real_APP_Update(void);
 void __wrap_APP_Update(void) { advance(500); __real_APP_Update(); }
 uint32_t __real_SCHEDULER_GetTick1ms(void);
 uint32_t __wrap_SCHEDULER_GetTick1ms(void) { advance(2); return __real_SCHEDULER_GetTick1ms(); }
-uint16_t SarAdcChannelGetValue(uint8_t c) { return now < pttEnd ? 1340 : 4095; }
+uint16_t SarAdcChannelGetValue(uint8_t c) { return now < ptt2End ? 0 : now < pttEnd ? 1340 : 4095; }
 uint16_t SarAdcGetGpioVoltage(uint8_t c) { return 1300; }
 
 /* ---- flash ---- */

@@ -7,7 +7,7 @@ The mic events feed REG_64 after microphone gain, with no VOX interrupts.
 import re
 import sys
 from pathlib import Path
-from struct import unpack_from
+from struct import pack_into, unpack_from
 
 from common import directory, first_start, last_dump, settled, work_dir
 from emulator import Run, build, picture
@@ -59,6 +59,76 @@ def check(name, events, expected=None, *, tone=False, **kwargs):
         elif name == "short":
             assert 950 <= stop - start <= 1050, (start, stop)
 
+
+# Pin the two displayed lines to different bands. Read the actual PLL when
+# the PA turns on, then the first RX tune after it turns off (10 Hz units).
+A, B = 14550000, 43350000
+dual = bytearray(flash)
+vfos = directory(flash)[1][10] * 4096
+for slot, band, frequency in ((0, 2, A), (1, 5, B)):
+    pack_into("<3H", dual, settings + 0x10 + 6 * slot, 1024 + band, 0, 1024 + band)
+    pack_into("<II8B", dual, vfos + band * 32 + slot * 16, frequency, 0, 0, 0, 0, 0, 0x44, 0, 4, 0)
+
+
+def ptt(name, events, expected, *, config=None, image=dual):
+    settings_ab = {0x0A: 0, 0x0C: 0, 0xC3: 0, 0x15F: 0, **(config or {})}
+    writes = scenario(name, events, digits="", config=settings_ab, image=image)
+    low = frequency = 0
+    keyed = False
+    tunes = []
+    for t, reg, value in writes:
+        if reg == 0x38:
+            low = value
+        elif reg == 0x39:
+            frequency = value << 16 | low
+            assert not keyed, (name, "retuned during TX", t)
+            if tunes and tunes[-1][1] is None:
+                tunes[-1][1] = frequency
+        elif reg == 0x36 and keyed != bool(value >> 8):
+            keyed = not keyed
+            if keyed:
+                tunes.append([frequency, None])
+    print(name, tunes, flush=True)
+    assert not keyed and tunes == expected, (name, tunes, expected)
+    if not expected:
+        assert not any(r == 0x33 and v & 0x20 for _, r, v in writes), name
+
+
+both = [(6500, "key", "PTT1", 600), (7900, "key", "PTT2", 600)]
+lcd = sorted(both + [(6800, "shot", "A"), (8200, "shot", "B"), (9200, "shot", "rx")])
+ptt("ptt-main-A", lcd, [[A, A], [B, A]])
+# The inverted VFO badge shows A, then B, then the original A again.
+badge = [screen[7 * 128 + 123:7 * 128 + 126] for screen in shots[-3:]]
+assert badge[0] == badge[2] != badge[1], badge
+ptt("ptt-main-B", both, [[A, B], [B, B]], config={0xC3: 1})
+ptt("ptt-cross", both, [[A, B], [B, B]], config={0x0A: 1})
+ptt("ptt-dual", lcd, [[A, A], [B, B]], config={0x0C: 1})
+# The 3x5 TX glyphs move between the lines. Ignore the separator at bit 7.
+tx = bytes.fromhex("02 3e 02 00 36 08 36")
+indicators = [[bytes(b & 0x7F for b in s[i:i+7]) == tx for i in (138, 650)] for s in shots[-3:]]
+assert indicators == [[True, False], [False, True], [False, False]], indicators
+ptt("ptt-dual-cross", both, [[A, A], [B, A]], config={0x0A: 1, 0x0C: 1})
+ptt("ptt-full", both, [[A, A], [B, B]], config={0x0C: 3})
+ptt("ptt-overlap", [(6500, "key", "PTT1", 900), (6800, "key", "PTT2", 400)], [[A, A]])
+ptt("ptt-bounce", [(6500, "key", "PTT1", 20), (6520, "key", "PTT2", 20)], [])
+ptt("ptt-onepush", [(6500, "key", "PTT2"), (7800, "key", "PTT1")], [[B, A]], config={0x15F: 1})
+ptt("ptt-serial", [(6450, "burst"), (6500, "key", "PTT2", 1200)], [])
+ptt("ptt-locked", both, [], config={4: 1, 0x15A: 2})
+ptt("ptt-vox", [(6500, "key", "PTT2", 600), (9000, "mic", 620), (9800, "mic", 20)],
+    [[B, A], [A, A]], config={5: 1, 6: 4})
+ptt("ptt-tone", [(6500, "key", "PTT2", 600), (7900, "key", "SIDE1")], [[B, A], [A, A]])
+
+# A valid main VFO must never be used as fallback for a refused PTT2.
+other = dual.copy()
+other[vfos + 0xBB] = 0x10  # B is AM
+ptt("ptt-refused", [(6500, "key", "PTT2", 700)], [], image=other)
+ptt("ptt-retry", [(6500, "key", "PTT2"), (7900, "key", "PTT1"), (9000, "key", "PTT1")],
+    [[A, A]], config={0x15F: 1}, image=other)
+other[vfos + 0xBB] = 1  # B is FM with a positive repeater shift
+pack_into("<I", other, vfos + 0xB4, 60000)
+ptt("ptt-shift", both, [[A, A], [B + 60000, A]], image=other)
+pack_into("<I", other, vfos + 0xB4, 4000000)  # B's shifted TX frequency is out of band
+ptt("ptt-band", [(6500, "key", "PTT2", 700)], [], image=other)
 
 short = [(6500, "key", "SIDE1", 100)]
 held = [(6500, "key", "SIDE1", 2000)]

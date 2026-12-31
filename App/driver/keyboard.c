@@ -235,10 +235,19 @@ void KEYBOARD_Init(void)
 
 // 12-bit reading of B24: about 4095 released, 1340 for PTT1, 0 for PTT2
 #define PTT_ADC_THRESHOLD   2600u
+#define PTT2_ADC_THRESHOLD   670u
+
+PTT_Button_t KEYBOARD_ReadPtt(void)
+{
+    const uint16_t level = SarAdcChannelGetValue(ADC_CHANNEL_B24);
+    if (level >= PTT_ADC_THRESHOLD)
+        return PTT_NONE;
+    return level < PTT2_ADC_THRESHOLD ? PTT_2 : PTT_1;
+}
 
 bool GPIO_IsPttPressed(void)
 {
-    return SarAdcChannelGetValue(ADC_CHANNEL_B24) < PTT_ADC_THRESHOLD;
+    return KEYBOARD_ReadPtt() != PTT_NONE;
 }
 
 // Keep raw PTT available at boot. In normal use, a level held through

@@ -238,7 +238,7 @@ void VOX_Tick10ms(bool inputBlocked)
 #ifdef ENABLE_DTMF_CALLING
     gDTMF_ReplyState = DTMF_REPLY_NONE;
 #endif
-    RADIO_PrepareTX();
+    RADIO_PrepareTX(PTT_NONE);
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
         transmitting = speech = true;
         gVoxStopCountdown_10ms = vox_stop_count_down_10ms;

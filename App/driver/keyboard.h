@@ -45,6 +45,13 @@ enum KEY_Code_e {
 };
 typedef enum KEY_Code_e KEY_Code_t;
 
+// Physical buttons only. Keep KEY_PTT unchanged for overlays and the keypad protocol.
+typedef enum {
+    PTT_NONE,
+    PTT_1,
+    PTT_2,
+} PTT_Button_t;
+
 typedef enum {
     STATE_IDLE = 0,
     STATE_KA_1,
@@ -89,6 +96,7 @@ bool KEYBOARD_ProcessProtocolByte(ParseState_t *state, uint8_t b);
 #endif
 
 void       KEYBOARD_Init(void);
+PTT_Button_t KEYBOARD_ReadPtt(void);
 bool       KEYBOARD_PttBlocked(bool pressed);
 KEY_Code_t KEYBOARD_Poll(void);
 KEY_Code_t KEYBOARD_GetKey(void);
