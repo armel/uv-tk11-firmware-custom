@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The encryption of the programs of TK11 radios with a 5.x bootloader.
+"""The encryption of the programs of TK11 radios with a 4.x or 5.x bootloader.
 
 The flash memory of these radios holds an encrypted program, which the AP8048 decrypts as it
 reads it. Each 32-bit word depends on its address only, so the same steps, reversed, encrypt.
@@ -121,7 +121,7 @@ def main() -> int:
     encrypted = encrypt(program)
     target = source.with_suffix(".boot5.bin")
     target.write_bytes(encrypted)
-    print(f"{target}: {len(encrypted)} bytes, only for a 5.x bootloader")
+    print(f"{target}: {len(encrypted)} bytes, only for a 4.x or 5.x bootloader")
     return 0
 
 

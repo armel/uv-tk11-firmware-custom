@@ -5,9 +5,9 @@
 
 # F4HWN firmware port for the Quansheng TK11 using the AP8048 MCU
 
-**F4HWN Edition Fusion v8.0.0 for the TK11 is experimental.** It supports radios
-with a **5.x or 6.x bootloader**. Two radios have been used for hardware testing.
-See [what has been tested](#checks) for the limits of those results.
+**F4HWN Edition Fusion v8.0.0 for the TK11 is experimental.** It is made for
+radios with a **4.x to 8.x bootloader**. Only 5.x and 6.x have been tried, on one
+radio each. See [what has been tested](#checks) for the limits of those results.
 
 This project brings the [UV-K1 and UV-K5 V3 firmware](https://github.com/armel/uv-k1-k5v3-firmware-custom)
 to the TK11. The port uses the TK11's two physical PTT buttons, its BK4829 radio
@@ -544,7 +544,7 @@ through [UV Studio](https://armel.github.io/uvstudio/#apps). For example,
 ## Flashing the Firmware with UV Studio
 
 [UV Studio](https://armel.github.io/uvstudio/#flash) handles firmware updates
-for both TK11 bootloader versions. **Use the TK11 image.** The UV-K1 and
+for every TK11 bootloader listed above. **Use the TK11 image.** The UV-K1 and
 UV-K10 Pro builds have the same filename and are incompatible with the TK11.
 
 ## Calibration and backups
@@ -632,7 +632,7 @@ hardware coverage of layout 2.
 
 | Area | Evidence and limits |
 | --- | --- |
-| Firmware and storage | Both bootloader families have run Fusion and Multiboot. The 6.x radio was also used for factory backup, full flash reads, memory mapping and CHIRP. Power interruptions were simulated. |
+| Firmware and storage | Bootloaders 5.x and 6.x have run Fusion and Multiboot. The 6.x radio was also used for factory backup, full flash reads, memory mapping and CHIRP. Power interruptions were simulated. |
 | Receiver | Factory squelch and band switching have run on both radios. The UHF converter still needs sensitivity and image-rejection measurements. |
 | Transmission | FM, microphone audio, VOX and the 1750 Hz tone worked on hardware. The [dual PTT scenarios](tk11/archive/tests/) check tuning, the TX indicator, return to receive, OnePush and refusals in simulation. |
 | Applications | All 29 apps have been exercised in the simulator. The [decoder table](#decoders) distinguishes bench signals from live reception. |
@@ -654,7 +654,7 @@ radio state. It cannot measure RF performance or audio quality.
 ## Credits
 
 Thanks to everyone who shared code, radio measurements, test signals and
-reports from the two bootloader families.
+reports from radios with a 5.x and a 6.x bootloader.
 
 - [DualTachyon](https://github.com/DualTachyon), [OneOfEleven](https://github.com/OneOfEleven)
   and [Egzumer](https://github.com/egzumer) for the UV-K5 work behind Fusion.

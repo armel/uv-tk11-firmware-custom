@@ -5,8 +5,8 @@
     tk11/flash/.venv/bin/python tk11/flash/flash.py -f build/Fusion/f4hwn.fusion.bin
 
 It takes an image of this project, or an official .bin file of Quansheng, and reads the
-version of the bootloader: a 6.x one needs a plain program, a 5.x one an encrypted program
-(see tk11/tools/code_key.py). It converts the image when it can, and sends nothing when the
+version of the bootloader: the 4.x and 5.x ones need an encrypted program (see
+tk11/tools/code_key.py), the 6.x to 8.x ones a plain one. 5.x and 6.x were tried on real radios. It converts the image when it can, and sends nothing when the
 file does not suit the radio.
 
 What the bootloader does was read in the copies of its code that dump_flash.py made. The
@@ -50,7 +50,7 @@ BAUD = 38400
 BLOCK = 256
 TRIES = 3                   # of the whole program
 ERASING = 20                # seconds: block 0 waits for the end of it
-WANTED = {5: "encrypted", 6: "plain"}
+WANTED = {4: "encrypted", 5: "encrypted", 6: "plain", 7: "plain", 8: "plain"}
 
 # Messages: the type, the length of the rest, then the rest
 READY, CONNECT, CONNECTED, DATA, WRITTEN, RESTART = 504, 528, 530, 505, 506, 1501
@@ -181,7 +181,7 @@ def suited(program: Program, major: int, raw: bool) -> bytes:
         return program.data
     wanted = WANTED.get(major)
     if wanted is None:
-        raise FlashError("Unknown bootloader: only 5.x and 6.x are known to run this program.")
+        raise FlashError("Unknown bootloader: only 4.x to 8.x are known to run this program.")
     if program.kind == wanted:
         say(f"🔐 This bootloader needs a program that is {wanted}: it already is")
         return program.data
