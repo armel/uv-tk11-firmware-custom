@@ -174,22 +174,23 @@ void FUNCTION_Transmit()
     // turn the RED LED on
     BK4819_ToggleGpioOut(BK4819_GPIO5_PIN1_RED, true);
 
+#ifdef ENABLE_TX1750
+    if (gTx1750Active) {
+        BK4819_DisableScramble();
+        BK4819_TransmitTone(gEeprom.DTMF_SIDE_TONE, 1750);
+        if (gEeprom.DTMF_SIDE_TONE) {
+            SYSTEM_DelayMs(2);
+            AUDIO_AudioPathOn();
+            gEnableSpeaker = true;
+        }
+        return;
+    }
+#endif
+
     DTMF_Reply();
 
     if (gCurrentVfo->DTMF_PTT_ID_TX_MODE == PTT_ID_APOLLO)
         BK4819_PlaySingleTone(2525, 250, 0, gEeprom.DTMF_SIDE_TONE);
-
-#ifdef ENABLE_TX1750
-    if (gTx1750Active) {
-        BK4819_TransmitTone(true, 1750);
-        SYSTEM_DelayMs(2);
-        AUDIO_AudioPathOn();
-        gEnableSpeaker = true;
-
-        gVfoConfigureMode = VFO_CONFIGURE;
-        return;
-    }
-#endif
 
 #ifdef ENABLE_FEAT_F4HWN
     BK4819_DisableScramble();

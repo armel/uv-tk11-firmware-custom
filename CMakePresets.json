@@ -128,6 +128,7 @@
                 "ENABLE_SPECTRUM": false,
                 "ENABLE_FMRADIO": true,
                 "ENABLE_FMRADIO_EMBEDDED": false,
+                "ENABLE_TX1750": true,
                 "ENABLE_VOX": false,
                 "ENABLE_AIRCOPY": false,
                 "ENABLE_FEAT_F4HWN_FULL_WATCH": true,

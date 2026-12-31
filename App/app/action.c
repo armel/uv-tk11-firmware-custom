@@ -705,9 +705,13 @@ static void ACTION_Scan_FM(bool bRestart)
 #ifdef ENABLE_TX1750
 static void ACTION_1750(void)
 {
-    if(gEeprom.KEY_LOCK && (gSetting_set_lck & SET_LCK_PTT))
+    if ((gEeprom.KEY_LOCK && (gSetting_set_lck & SET_LCK_PTT)) ||
+        gScanStateDir != SCAN_OFF || gCssBackgroundScan || SCANNER_IsScanning()) {
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
         return;
+    }
 
+    gBeepToPlay = BEEP_NONE;
     gTx1750Active = true;
     gInputBoxIndex = 0;
     gFlagPrepareTX = true;

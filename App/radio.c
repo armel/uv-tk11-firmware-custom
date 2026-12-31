@@ -1423,28 +1423,11 @@ void RADIO_PrepareTX(void)
     RXTX_LOG_BeginTx(gCurrentVfo);
 #endif
 
-    gTxTimerCountdown_500ms = 0;            // no timeout
-
-    #ifdef ENABLE_TX1750
-    if (!gTx1750Active)
-    #endif
-    {
-
-        gTxTimerCountdown_500ms = ((gEeprom.TX_TIMEOUT_TIMER + 1) * 5) * 2;
-
-        /*
-        if (gEeprom.TX_TIMEOUT_TIMER == 0)
-            gTxTimerCountdown_500ms = 60;   // 30 sec
-        else if (gEeprom.TX_TIMEOUT_TIMER < (ARRAY_SIZE(gSubMenu_TOT) - 1))
-            gTxTimerCountdown_500ms = 120 * gEeprom.TX_TIMEOUT_TIMER;  // minutes
-        else
-            gTxTimerCountdown_500ms = 120 * 15;  // 15 minutes
-        */
-
-#ifdef ENABLE_FEAT_F4HWN 
-        gTxTimerCountdownAlert_500ms = gTxTimerCountdown_500ms;
+    // TxTOut applies to every transmission, including a held 1750 Hz key.
+    gTxTimerCountdown_500ms = (gEeprom.TX_TIMEOUT_TIMER + 1u) * 10u;
+#ifdef ENABLE_FEAT_F4HWN
+    gTxTimerCountdownAlert_500ms = gTxTimerCountdown_500ms;
 #endif
-    }
 
     gTxTimeoutReached    = false;
 

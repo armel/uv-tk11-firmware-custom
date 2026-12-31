@@ -95,6 +95,11 @@ static bool flagSaveVfo;
 static bool flagSaveSettings;
 static bool flagSaveChannel;
 
+#ifdef ENABLE_TX1750
+static bool txInputBlocked;
+static uint8_t toneTicks_10ms;  // zero while holding the assigned key
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
 static KEY_Code_t gSleepWakeKey = KEY_INVALID;
 #endif
@@ -1319,8 +1324,18 @@ void CheckRadioInterrupts(void)
 
 void APP_EndTransmission(void)
 {
-    // back to RX mode
-    RADIO_SendEndOfTransmission();
+#ifdef ENABLE_TX1750
+    if (gTx1750Active) {
+        gTx1750Active = false;
+        AUDIO_AudioPathOff();
+        gEnableSpeaker = false;
+        BK4819_ExitDTMF_TX(true);
+        RADIO_SetupRegisters(false);
+        gUpdateStatus = true;
+        gUpdateDisplay = true;
+    } else
+#endif
+        RADIO_SendEndOfTransmission();
 
     gFlagEndTransmission = true;
 
@@ -1465,7 +1480,12 @@ void APP_Update(void)
         {
             gBlinkCounter = 0;
 
-            if(gSetting_set_tot == 1 || gSetting_set_tot == 3)
+            // An audible warning would replace the 1750 Hz generator.
+            if ((gSetting_set_tot == 1 || gSetting_set_tot == 3)
+#ifdef ENABLE_TX1750
+                && !gTx1750Active
+#endif
+            )
             {
                 BK4819_DisableScramble();
                 BK4819_PlaySingleTone(gTxTimeoutToneAlert, 30, 1, true);
@@ -1510,7 +1530,12 @@ void APP_Update(void)
         }
 #endif
 
-        APP_EndTransmission();
+#ifdef ENABLE_TX1750
+        if (gTx1750Active)
+            APP_HandleEndTransmission();  // no PTT release to wait for
+        else
+#endif
+            APP_EndTransmission();
 
         AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
 
@@ -1609,7 +1634,8 @@ void APP_Update(void)
 #endif
 
     if (gSchedulePowerSave) {
-        if (gPttIsPressed
+        if (gCurrentFunction == FUNCTION_TRANSMIT
+            || gPttIsPressed
             || gKeyBeingHeld
             || gEeprom.BATTERY_SAVE == 0
             || gScanStateDir != SCAN_OFF
@@ -1743,6 +1769,21 @@ void CheckKeys(void)
 #else
     const bool serialConfigInProgress = SerialConfigInProgress();
     const bool isPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT) && !serialConfigInProgress;
+#endif
+
+#ifdef ENABLE_TX1750
+    txInputBlocked = serialConfigInProgress;
+#ifdef ENABLE_FEAT_F4HWN_K5VIEWER
+    // Keep an injected key blocked through its debounced release event.
+    static bool injectedKey;
+    if (gKeyFromSerial != KEY_INVALID)
+        injectedKey = true;
+    else if (gKeyReading0 == KEY_INVALID && gKeyReading1 == KEY_INVALID)
+        injectedKey = false;
+    txInputBlocked |= injectedKey;
+#endif
+    if (gTx1750Active && (txInputBlocked || (toneTicks_10ms && --toneTicks_10ms == 0)))
+        APP_HandleEndTransmission();
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -2413,29 +2454,6 @@ void APP_TimeSlice500ms(void)
 #endif
 }
 
-#ifdef ENABLE_TX1750
-static void TX1750_Off(void)
-{
-    AUDIO_AudioPathOff();
-    gEnableSpeaker = false;
-
-    RADIO_SendEndOfTransmission();
-
-    gTx1750Active = false;
-
-#ifdef ENABLE_VOX
-    gVoxResumeCountdown = 80;
-#endif
-
-    SYSTEM_DelayMs(5);
-
-    RADIO_SetupRegisters(true);
-
-    if (gScreenToDisplay != DISPLAY_MENU)     // 1of11 .. don't close the menu
-        gRequestDisplayScreen = DISPLAY_MAIN;
-}
-#endif
-
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
@@ -2740,12 +2758,7 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         }
 #ifdef ENABLE_TX1750
         else if (bKeyHeld != bKeyPressed) {
-            TX1750_Off();
-
-            if (gEeprom.REPEATER_TAIL_TONE_ELIMINATION == 0)
-                FUNCTION_Select(FUNCTION_FOREGROUND);
-            else
-                gRTTECountdown_10ms = gEeprom.REPEATER_TAIL_TONE_ELIMINATION * 10;
+            APP_HandleEndTransmission();
 
             if (Key == KEY_PTT)
                 gPttWasPressed  = true;
@@ -2897,6 +2910,15 @@ Skip:
             MENU_ShowCurrentSetting();
     }
 
+#ifdef ENABLE_TX1750
+    if (gTx1750Active && gFlagPrepareTX) {
+        if (txInputBlocked) {
+            gFlagPrepareTX = false;
+            gTx1750Active = false;
+        }
+        toneTicks_10ms = bKeyHeld ? 0 : 100;
+    }
+#endif
     if (gFlagPrepareTX) {
         RADIO_PrepareTX();
         gFlagPrepareTX = false;

@@ -421,7 +421,7 @@ functions that this port does not have.
 - **No asset packs.** On the UV-K1, fonts, icons, menu labels and QR codes had to leave the small flash of the microcontroller.
   Here the program runs from the large one: they stay in it.
 - **Left out:** USB, AirCopy, voice, VOX, NOAA,
-  DTMF calling, 1750 Hz.
+  DTMF calling.
 
 ## Settings storage
 
@@ -507,6 +507,10 @@ Inside these limits the menus work as on the UV-K1:
 - `TXLock` off, on a channel, lifts the plan of `F Lock` for it;
 - `TxTOut` is the longest transmission, from 30 seconds to 15 minutes, 1 minute by default. The radio was not tried for
   long at high power: watch how hot it gets.
+
+For a 1750 Hz repeater tone, hold PTT and press SIDE2. You can also assign `1750Hz` to a key.
+A short press sends one second of tone. A long press sends it until release or `TxTOut`.
+The DTMF side tone setting controls whether you hear it through the speaker.
 
 The menu `Power` (or F+6) works as on the UV-K10 Pro, from the factory calibration of the radio:
 

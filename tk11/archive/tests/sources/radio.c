@@ -87,7 +87,7 @@ void SpiMasterSendByte(uint8_t b) {
 /* ---- scenario ---- */
 static char script[8192]; static char *next = script;
 static uint32_t now, us;                /* since the power came on */
-static int key = KEY_INVALID; static uint32_t keyEnd;
+static int key = KEY_INVALID; static uint32_t keyEnd, pttEnd;
 static unsigned pendingBytes;
 static uint32_t number(char **p) { uint32_t v = 0; while (**p == ' ') ++*p; while (**p >= '0' && **p <= '9') v = v * 10 + *(*p)++ - '0'; return v; }
 static void events(void) {
@@ -95,7 +95,14 @@ static void events(void) {
     while (*next) {
         char *p = next; uint32_t at = number(&p); if (at > now) return;
         char *end = strchr(p, '\n'); *end = 0; next = end + 1; p++;
-        if (!strncmp(p, "key", 3)) { p += 3; key = number(&p); keyEnd = now + number(&p); }
+        if (!strncmp(p, "key", 3)) {
+            p += 3;
+            int button = number(&p);
+            uint32_t until = now + number(&p);
+            /* PTT is on the ADC, independent of the keypad (PTT + SIDE2). */
+            if (button == KEY_PTT) pttEnd = until;
+            else { key = button; keyEnd = until; }
+        }
         else if (!strncmp(p, "shot", 4)) { uint8_t s[1024]; for (int i = 0; i < 1024; i++) s[i] = lcd[i / 128][i % 128 + 4]; save(p + 5, s, sizeof s); }
         else if (!strcmp(p, "burst")) pendingBytes = 2;
         else if (!strcmp(p, "break")) pendingBytes = 1;
@@ -171,7 +178,7 @@ void __real_APP_Update(void);
 void __wrap_APP_Update(void) { advance(500); __real_APP_Update(); }
 uint32_t __real_SCHEDULER_GetTick1ms(void);
 uint32_t __wrap_SCHEDULER_GetTick1ms(void) { advance(2); return __real_SCHEDULER_GetTick1ms(); }
-uint16_t SarAdcChannelGetValue(uint8_t c) { return key == KEY_PTT ? 1340 : 4095; }
+uint16_t SarAdcChannelGetValue(uint8_t c) { return now < pttEnd ? 1340 : 4095; }
 uint16_t SarAdcGetGpioVoltage(uint8_t c) { return 1300; }
 
 /* ---- flash ---- */
