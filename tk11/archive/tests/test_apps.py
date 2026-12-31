@@ -259,6 +259,27 @@ def power_cuts() -> None:
           cuts[0] is not None and cuts[-1] is None and not any(cuts), str(cuts))
 
 
+def flashmap() -> None:
+    """Only the final dumps should change when the last byte of the TK11 changes."""
+    app = APPS / "FlashMap.app"
+    flash, done = installed(BASE, app, name="map-install")
+    check("FlashMap requires read access to TK11 layout 2", done.returncode == 0 and
+          tool.File(app).needs == 0xC0000000, done.stderr)
+    events = [(4300, "key", "MENU"), (4800, "shot", "boot")]
+    for i, key in enumerate("4567890"):
+        at = 5000 + 500 * i
+        events += [(at, "key", key), (at + 350, "shot", key)]
+    events += [(8500, "key", "F"), (9000, "key", "DOWN"), (9500, "key", "MENU"), (9900, "shot", "first"),
+               (10100, "key", "F"), (10600, "key", "DOWN"), (11000, "shot", "last"),
+               (11300, "key", "STAR"), (11700, "shot", "text"), (12000, "key", "EXIT"),
+               (12500, "key", "EXIT"), (13000, "off")]
+    a, b = [play(flash[:-1] + x, f"map-{i}", events) for i, x in enumerate((b"A", b"B"))]
+    check("FlashMap reads through 0x1fffff in hex and text", len(set(a.shots.values())) == 11 and
+          {k for k in a.shots if a.shots[k] != b.shots[k]} == {"last", "text"}, a.log + b.log)
+    check("only the launcher journal changes", all(changed(flash[:-1] + x, run.flash) <= {JOURNAL}
+          for x, run in zip((b"A", b"B"), (a, b))))
+
+
 def one_by_one(path: Path):
     flash, done = installed(BASE, path)
     if done.returncode:
@@ -285,7 +306,8 @@ FLASH, _ = installed(BASE, APPS / "Snake.app", APPS / "Tetris.app")
 MAIN = Run(WORK, FLASH, [(4500, "shot", "main"), (5000, "off")], name="plain").shots["main"]
 with ThreadPoolExecutor(8) as threads:
     groups = [threads.submit(group) for group in (installation, noise, late_answers, foreign_pages, fm_radio,
-                                                  shortcuts, spectrum_conversion, games, resume, crashes, power_cuts)]
+                                                  shortcuts, spectrum_conversion, games, resume, crashes, power_cuts,
+                                                  flashmap)]
     done = list(threads.map(one_by_one, apps))
     for group in groups:
         group.result()

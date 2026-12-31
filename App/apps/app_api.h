@@ -995,7 +995,7 @@ typedef struct app_api {
 
     /* ---- API level 5: raw external Flash (APP_FLASH_* above) ----
      * The app remains in overlay RAM while these cache-bypass operations run.
-     * A build without external-Flash writes leaves the slot NULL. */
+     * On the TK11, APP_CAP_TK11_MAP2 provides APP_FLASH_READ only. */
     int32_t (*flash_ctl)(uint8_t op, uint32_t address, void *buffer,
                          uint16_t size);
 

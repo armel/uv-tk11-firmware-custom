@@ -214,9 +214,10 @@ The original app notes refer to UV-K1 hardware and test fixtures. The TK11
 tests are in [tk11/archive/tests](tk11/archive/tests/).
 
 ```bash
-./compile-app.sh                # 23 apps for the default Fusion preset
+./compile-app.sh                # 24 apps for the default Fusion preset
 ./compile-app.sh aprs pocsagrx  # or choose one or more by folder name
 ./compile-app.sh fm spectrum    # just BroadcastFM.app and Spectrum.app
+./compile-app.sh flashmap
 ```
 
 The output goes to `build/Apps/`. `./compile-app.sh All` selects the same apps
@@ -224,12 +225,13 @@ as a build without arguments. The script works in a temporary directory.
 The single [APRS](App/apps/aprs/) target includes RX, TX, messages, the editor
 and the digipeater. Its only output is `APRS.app`.
 
-**Install them.** The 23 apps together take 99 pages of 4 KB, 47 of them for Bad Apple.
+**Install them.** The 24 apps together take 101 pages of 4 KB, 47 of them for Bad Apple.
 The TK11 has 129 pages, so they all fit. Switch the radio on normally
 and install the files you want from the main screen.
 
 ```bash
 tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX build/Apps/POCSAGRX.app
+tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX build/Apps/FlashMap.app
 ```
 
 Without any app, it lists what is installed. To remove some:
@@ -265,6 +267,10 @@ tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX 
 | `beam`, `beacon`, `tonecall` | Can transmit. Only tested in the simulator. |
 | `badapple`, `breakout`, `cube3d`, `minesweeper`, `plasma`, `rapidroll`, `resistor`, `snake`, `sokoban`, `spaceimpact`, `tetris` | Games, demos and tools. |
 | `fm` | Broadcast FM with 48 presets. A failed transfer to the FM receiver no longer counts as a station during a scan. |
+| [flashmap](App/apps/flashmap/) | Read the TK11 flash by zone, in hex or text. Use the TK11 build of this app. |
+
+Update Fusion before installing FlashMap. Open the Apps menu with F then 7.
+FlashMap reads the physical layout. Config M can temporarily have sectors elsewhere.
 
 ### Other UV-K1 apps
 
@@ -275,7 +281,7 @@ The following UV-K1 v8.0.0 apps have known limitations on the TK11.
   the five Sonde apps listed below. The installer warns about each of them.
 - **Two lack a dependency.** RF Log needs the resident RX/TX log. CW Mem Edit needs CW Mem.
 - **13 are refused**, with the reason. CW Keyer, CW Mem, CW Trainer, CW USB, EPIRB 406,
-  Hell Maze and Scan 406 use the registers of the UV-K1's chip. AirCopy, FlashMap, KISS TNC,
+  Hell Maze and Scan 406 use the registers of the UV-K1's chip. AirCopy, the UV-K1 build of FlashMap, KISS TNC,
   PMR446, SSTV and SystemInfo need a function that this port does not offer.
 
 ### Radiosondes and received audio
@@ -577,7 +583,7 @@ log on 2400 simulated radios, including a cut between the two writes. Power cuts
 occupied places were not tried on a radio: copy the whole flash (see above) before flashing.
 
 The overlay apps were tested on a simulated TK11: the whole firmware, compiled for a computer
-that runs ARM code, with a made-up flash, screen, keypad and cable. The 23 default apps open there, take keys
+that runs ARM code, with a made-up flash, screen, keypad and cable. The 24 default apps open there, take keys
 and leave without a crash. Shortcut tests cover missing apps and changes of slot.
 Three apps made to crash, power cuts, a noisy line and
 pages already in use were tried as well. The simulator catches the crash its own way: the

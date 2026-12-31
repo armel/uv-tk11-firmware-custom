@@ -30,8 +30,8 @@
  *     app_needs_k1_chip();
  *   - sample RX audio (af_capture_*): only POCSAG RX gets levels from the
  *     1200 bit/s FSK modem. Other audio apps get silence;
- *   - use the serial port or the flash directly (APP_CAP_SERIAL, APP_CAP_FLASH_RW,
- *     APP_CAP_SYSINFO): refused.
+ *   - use APP_CAP_SERIAL, APP_CAP_FLASH_RW or the K1's APP_CAP_SYSINFO.
+ *     FlashMap uses a separate read-only service for the TK11.
  *
  * It transmits where and when the PTT would, up to the high power of the factory: tx_state()
  * tells it, and the driver of the radio chip lets nothing else out. TxTOut does not cut it.
@@ -225,6 +225,8 @@ typedef struct {
 #define APP_CAP_SERIAL        0x00000040u
 /* Raw external-Flash service and model-specific sector layout (API level 5). */
 #define APP_CAP_FLASH_RW      0x00000080u
+/* Physical reads only, on a TK11 with layout 2. Earlier builds lack this service. */
+#define APP_CAP_TK11_MAP2     0x40000000u
 /* TK11 only: the app was built for this radio, and may use its registers or its flash
  * layout. The firmware of the UV-K1 does not know this bit, and refuses the app. */
 #define APP_CAP_TK11          0x80000000u

@@ -25,7 +25,7 @@ LOG_FLAG_SHIFT=4                    # APP_FLAG_LOG_SHIFT: --log-sectors, for a r
 LOG_FLAG_MASK=0x00F0                # APP_FLAG_LOG_MASK
 SECTOR_SIZE=4096                    # APP_SECTOR_SIZE: a page of the app pool
 MAP_MAX=64                          # APP_MAP_MAX: sectors per app past its header page
-POOL_PAGES=96                       # APP_POOL_PAGES on the TK11, 384 KiB
+POOL_PAGES=129                      # APP_POOL_PAGES on the TK11, 516 KiB
 PAGED_CODE_MAX=$(( MAP_MAX * SECTOR_SIZE ))   # code area of a paged app, at most
 LEAF_DIR_SIZE=20                    # sizeof(app_leaf_dir_t) (App/apps/app_overlay.h, pack_app.py)
 LEAF_ENTRY_SIZE=12                  # sizeof(app_leaf_t)
@@ -74,9 +74,10 @@ mkdir -p "$OUT_DIR"
 # Only this copy is mounted in Docker. The fonts and tone tables come from Fusion.
 work=$(mktemp -d "$PWD/build/overlay.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/App"
+mkdir -p "$work/App/driver"
 cp -R "$APPS_DIR" "$work/App/"
 cp App/font.c App/dcs.c "$work/App/"
+cp App/driver/flash_layout.h App/driver/mb_flash.h "$work/App/driver/"
 APPS_DIR="$work/App/apps"
 
 # Give the container a pseudo-TTY when we are interactive, so build.sh's

@@ -123,9 +123,10 @@ enum {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
                        | APP_CAP_BEAM2
 #endif
-/* Not APP_CAP_SYSINFO: the apps that ask for it read the registers of the UV-K1's chip,
- * or draw its flash. The sys_* services of the API are therefore not there. An app made
- * for the TK11 asks for APP_CAP_TK11. */
+#if defined(ENABLE_FEAT_F4HWN_FLASH_READ) && LAYOUT_VERSION == 2
+                       | APP_CAP_TK11_MAP2
+#endif
+/* Keep APP_CAP_SYSINFO off: those apps access registers of the UV-K1. */
                        | APP_CAP_TK11
 };
 
@@ -2068,6 +2069,17 @@ static void app_screen_save(uint8_t slot, uint16_t asset_size, uint8_t *ws)
     app_assets_write(slot, ws);
 }
 
+#ifdef ENABLE_FEAT_F4HWN_FLASH_READ
+/* Physical bytes, including the log of settings. Never remap through the active bank. */
+static int32_t app_flash_read(uint8_t op, uint32_t address, void *buffer, uint16_t size)
+{
+    if (op != APP_FLASH_READ || !buffer || !size || size > APP_FLASH_CHUNK_MAX ||
+        address >= LAYOUT_FLASH_SIZE || size > LAYOUT_FLASH_SIZE - address)
+        return APP_FLASH_ERROR;
+    return PY25Q16_ReadPhysical(address, buffer, size) ? APP_FLASH_OK : APP_FLASH_ERROR;
+}
+#endif
+
 /* All services are immutable.  Keeping the table in flash avoids rebuilding a
  * roughly quarter-kilobyte automatic object on every launch and removes that
  * object from the launcher's stack frame. */
@@ -2075,6 +2087,9 @@ static const app_api_t app_api = {
     .abi_major        = APP_ABI_MAJOR,
     .api_level        = APP_API_LEVEL,
     .api_size         = sizeof(app_api_t),
+#ifdef ENABLE_FEAT_F4HWN_FLASH_READ
+    .flash_ctl        = app_flash_read,
+#endif
     .fb               = gFrameBuffer,
     .display_clear    = UI_DisplayClear,
     .status_clear     = UI_StatusClear,
