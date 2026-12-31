@@ -61,10 +61,11 @@ the site of Quansheng no longer showed its downloads. Its internal checksum is r
 `tk11_v5.00.19_eng.boot6.bin` is the same firmware, taken out of its container and decrypted to a
 plain program (`tk11/tools/code_key.py`): the form a 6.x bootloader needs. It is a spare for the
 6.x radio, whose original firmware was erased before its first dump. Its signature check passes on
-that radio (`tk11/archive/analysis/check_signature.py`, confirmed 2026-12-30), so it would start.
+that radio (`tk11/archive/analysis/check_signature.py`, confirmed 2026-12-30), and it
+starts there (2026-12-31, through the factory restore of UV Studio, which decrypts the official file itself).
 Flashing it needs `flash.py --raw`, because the official firmware is larger than a Fusion slot and
 uses only some exception vectors, which the normal check refuses; it overwrites Fusion's program
-only, and Fusion can be flashed back. Never written to a radio yet.
+only, and Fusion can be flashed back.
 
 `f4hwn.fusion-20261229-before-multiboot.bin` is Fusion as it was before multiboot, the last image
 that was tried on both radios. `tk11/flash/flash-firmware.sh` also takes a file, and encrypts it for a 5.x
