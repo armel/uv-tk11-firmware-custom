@@ -175,6 +175,7 @@ endif()
 enable_feature(ENABLE_FEAT_F4HWN_OVERLAY_APPS
     apps/app_overlay.c
     apps/pocsag_rx.c
+    apps/dsc_rx.c
     driver/bk_fsk.c
     apps/app_menu.c
 )

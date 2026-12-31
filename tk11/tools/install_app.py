@@ -57,7 +57,7 @@ OFFERED = 0xE0000031
 # Apps of the UV-K1 that use the registers of its chip: APP_K1_CHIP in app_overlay.c
 K1_CHIP = ("CW Keyer", "CW Mem", "CW Trainer", "CW USB", "EPIRB 406", "Hell Maze", "Scan 406")
 # These start, but have nothing to work on
-DEAF = ("ACARS RX", "AF Scope", "AF Spectro", "AIS RX", "ATIS RX", "DSC RX", "Sig Finder", "Sonde",
+DEAF = ("ACARS RX", "AF Scope", "AF Spectro", "AIS RX", "Sig Finder", "Sonde",
         "Sonde M10", "Sonde M20", "Sonde MRZ", "Sonde RS41")
 
 STATUS = ("done", "no such page", "no app there", "it needs a newer firmware", "the installation is not complete",
@@ -360,11 +360,15 @@ class Installer(Survey):
 
         progress("")
         print(f"{'Updated' if old else 'Installed'}: {title}, {4 * (1 + len(pages))} KB")
-        if app.name in DEAF:
+        if app.name == "ACARS RX" and app.needs & 0x80000000:
+            print("  ACARS RX configures the TK11 receiver automatically. EXIT restores the VFO settings.")
+        elif app.name in DEAF:
             print("  Warning: this app receives constant samples (2048) on the TK11. "
                   "It can open, but live RX audio and decoding are unavailable.")
         elif app.name == "POCSAG RX":
             print("  Requires TK11 firmware with the experimental POCSAG adapter. 1200 baud only.")
+        elif app.name in ("ATIS RX", "DSC RX"):
+            print("  Requires TK11 firmware with the ATIS and DSC adapter.")
         self.free = free - {slot, *pages}
         self.apps[slot], self.maps[slot] = app, pages
         self.unfinished.discard(slot)

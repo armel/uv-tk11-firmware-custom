@@ -95,12 +95,12 @@ in 16 bits. The documents of the chip stop at 2400. So, for the apps of the UV-K
 | --- | --- | --- |
 | APRS | 1200 and 2200 Hz, 1200 bauds | **Yes**, proven here |
 | POCSAG RX | FSK, 1200 bauds | Likely: a version of 2026-11-27 (`037d9e86` of the UV-K1 project) read 1428 of 1440 codewords with this modem, on the same chip. The UV-K1 went back to the audio two days later (`39634547`), for a reason that is not noted: try several settings. Without the 512 bauds |
-| DSC RX, ATIS RX | 1300 and 2100 Hz, 1200 bauds | Likely, close to APRS. To try |
+| DSC RX, ATIS RX | 1300 and 2100 Hz, 1200 bauds | **Yes**, with the settings of APRS: `App/apps/dsc_rx.c` |
 | Sonde MRZ | FSK, 2400 chips/s | Likely, a rate of the documents. To try |
 | Sonde RS41 | FSK, 4800 bauds | Uncertain: twice the rate of the documents. To try |
 | Sonde M10, Sonde M20 | about 9600 chips/s | **No**, too fast |
 | AIS RX | 9600 bauds | **No**, too fast |
-| ACARS RX | AM, 1200 and 2400 Hz, 2400 bauds | Nearly hopeless: [blowfang](https://github.com/baitisj/blowfang/pull/65) read no block in dozens of settings, on an FD6818 |
+| ACARS RX | AM, 1200 and 2400 Hz, 2400 bauds | No success with the modem in the first TK11 trial. The [TK11 app](../../../../App/apps/acarsrx/) decoded bench signals by sampling REG_62. |
 | AF Scope, AF Spectro, Sig Finder, SSTV | the sound itself | **No** |
 
 ## Check without a radio

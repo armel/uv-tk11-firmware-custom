@@ -69,6 +69,7 @@
 #include "misc.h"   /* dBmCorrTable */
 #include "apps/app_menu.h"
 #include "apps/pocsag_rx.h"
+#include "apps/dsc_rx.h"
 
 _Static_assert(sizeof(app_header_t) == 64u && _Alignof(app_header_t) == 4u,
                "app_header_t must stay 64 bytes with word alignment");
@@ -160,7 +161,8 @@ static struct {
     bool allow_screen_saver;
     bool screen_saver_wake;
     bool app_running;      /* overlay workspace currently executes app code */
-    bool pocsag_rx;        /* only this overlay gets FSK-derived samples */
+    bool pocsag_rx;        /* these overlays get samples made from the modem's data */
+    bool dsc_rx;           /* ATIS RX and DSC RX */
     bool silent_service;   /* one-shot worker: no UI/backlight/resume journal */
 #ifdef ENABLE_FMRADIO
     bool fm_dirty;
@@ -227,12 +229,20 @@ static void app_backlight_update(void)
 
 static void app_journal_config(void);
 
-#ifdef TK11_POCSAG_PROBE
+#if defined(TK11_POCSAG_PROBE) || defined(TK11_DSC_PROBE)
+#define APP_PROBE
 static void app_probe_status(void)
 {
-    if (app_state.pocsag_rx) {
-        char line[20];
+    char line[20] = "";
+#ifdef TK11_POCSAG_PROBE
+    if (app_state.pocsag_rx)
         POCSAG_ProbeLine(line);
+#endif
+#ifdef TK11_DSC_PROBE
+    if (app_state.dsc_rx)
+        DSC_ProbeLine(line);
+#endif
+    if (line[0]) {
         UI_StatusClear();
         UI_PrintStringSmallBufferNormal(line, gStatusLine);
     }
@@ -264,10 +274,15 @@ static uint8_t app_get_key(void)
             BACKLIGHT_TurnOn();   /* re-arm BLTime on activity, mirrors ProcessKey():
                                      overlay apps bypass the resident key handler, so
                                      the saver would otherwise fire mid-use. */
-#ifdef TK11_POCSAG_PROBE
-        if (app_state.pocsag_rx) {
+#ifdef APP_PROBE
+        if (app_state.pocsag_rx || app_state.dsc_rx) {
             static uint8_t refresh;
-            POCSAG_ProbeKey(key == KEY_5);
+#ifdef TK11_POCSAG_PROBE
+            POCSAG_ProbeKey(key == KEY_5);      /* nothing unless it is open */
+#endif
+#ifdef TK11_DSC_PROBE
+            DSC_ProbeKey(key == KEY_5);
+#endif
             if (++refresh >= 5 || key == KEY_5) {
                 refresh = 0;
                 app_probe_status();
@@ -668,7 +683,8 @@ static void app_mr_commit(void)
 /* ---- radio wrappers ---- */
 static int16_t app_rssi_dbm(void)
 {
-    const int16_t level = app_state.pocsag_rx ? POCSAG_RSSI() : BK4819_GetRSSI_dBm();
+    const int16_t level = app_state.pocsag_rx ? POCSAG_RSSI() :
+                          app_state.dsc_rx ? DSC_RSSI() : BK4819_GetRSSI_dBm();
     return level + dBmCorrTable[gRxVfo->Band];
 }
 static uint16_t app_bk_read(uint8_t r) { return BK4819_ReadRegister((BK4819_REGISTER_t)r); }
@@ -1218,23 +1234,29 @@ static void app_draw_frequency(uint32_t f_10hz, uint8_t x, uint8_t line)
 }
 
 /* ---- API level 3: RX audio capture ----
- * No RX audio tap is known on the TK11. Only POCSAG RX can use the
- * discriminator levels reconstructed from the BK4829's direct FSK data. */
+ * No RX audio tap is known on the TK11. Two adapters make samples from the
+ * data of the BK4829's modem: the discriminator levels of POCSAG RX, and the
+ * two tones of ATIS RX and DSC RX. The other apps get silence. */
 static void app_af_capture_open(void)
 {
     if (app_state.pocsag_rx)
         POCSAG_Open();
+    else if (app_state.dsc_rx)
+        DSC_Open();
 }
 
 static uint16_t app_af_capture_sample(void)
 {
-    return app_state.pocsag_rx ? POCSAG_Sample() : 2048u;
+    return app_state.pocsag_rx ? POCSAG_Sample() :
+           app_state.dsc_rx ? DSC_Sample() : 2048u;
 }
 
 static void app_af_capture_close(void)
 {
     if (app_state.pocsag_rx)
         POCSAG_Close();
+    else if (app_state.dsc_rx)
+        DSC_Close();
 }
 
 /* ---- API level 3: 48 MHz cycle clock ----
@@ -2110,7 +2132,7 @@ static const app_api_t app_api = {
     .blit_full        = ST7565_BlitFullScreen,
 #endif
     .blit_line        = ST7565_BlitLine,
-#ifdef TK11_POCSAG_PROBE
+#ifdef APP_PROBE
     .blit_status      = app_probe_status,
 #else
     .blit_status      = ST7565_BlitStatusLine,
@@ -2425,11 +2447,13 @@ static uint8_t app_launch(uint8_t slot)
     app_cyc_base = APP_CYC_DIAGNOSTIC_START - app_cycles_raw();
     app_state.tune_low = (uint16_t)gRxVfo->pRX->Frequency;
     app_state.pocsag_rx = app_name_is(h.name, "POCSAG RX");
+    app_state.dsc_rx = app_name_is(h.name, "ATIS RX") || app_name_is(h.name, "DSC RX");
     app_state.app_running = true;
     const bool returned = APP_Call(((uint32_t)ws + h.entry_off) | 1u, &app_api);
     app_state.app_running = false;
     app_af_capture_close();                 /* also stop TIMER0 after an abnormal return */
     app_state.pocsag_rx = false;
+    app_state.dsc_rx = false;
 
     /* A crashed app may have written anywhere: save nothing from the memory. The
      * caller restarts the radio (APP_LaunchOverlay). */

@@ -139,6 +139,8 @@ tk11/flash/.venv/bin/python tk11/archive/analysis/compare_radio.py -p /dev/cu.us
 | `check_aprs_send.js` | The modem of the local APRS app with the clock and bus of a TK11, followed by an independent receiver. Run it with `node` |
 | `check_backlight.js` | Runs the backlight driver logic in JavaScript. Checks flash reads, writes and erases. Compares the worst 10 ms brightness error during an APRS FIFO read and a simulated channel save. Run it with `node` |
 | `check_aprs.js` | The APRS receiver of the firmware, its C turned into JavaScript, against a simulated modem: noise, slow main loop, beeps, scan, and the main screen: squelch, sound, dual watch, false ends of transmission. Also nine frames recorded on a real TK11 (`aprs_recorded.json`). Run it with `node`, nothing to compile |
+| `check_dsc.js` | The adapter of ATIS RX and DSC RX, its C turned into JavaScript, between a simulated modem and the Python models of the two apps: clock phase, polarity, voice before the call, wrong samples, calls in a row, beeps, noise. Run it with `node`, nothing to compile |
+| [ACARS RX check](../../App/apps/acarsrx/test/check.sh) | Runs the TK11 overlay against simulated REG_62 readings from the six Flipper files. Checks both polarities, both display sizes, repair, rejection and the history. Requires a C compiler and Python 3. |
 | `test_ram_probe.py` | The machine code that tests the RAM, in a small emulator |
 | `test_chirp.py` | The CHIRP driver, with the real modules of CHIRP, against the fake radio; then what the firmware reads when it starts |
 | `test_apps.py` | FM bus errors, installation, pages that are taken, FM and Spectrum shortcuts with missing and relocated apps, FM settings, spectrum sweep, FlashMap to the last byte, RF Log recording, recovery and protection of occupied sectors, SystemInfo counts and QR codes from both interfaces, crashes, power cuts and startup inside an app. Pass an output folder to save screenshots. |
@@ -210,6 +212,40 @@ two polls. A persistent exclamation mark means no tick was seen.
 The test injects FIFO data in the ARM emulator. Only a radio can test whether
 the chip actually acquires the preamble. The normal build has no extra key or
 status line and uses A.
+
+## ATIS and DSC reception test
+
+Can the modem of the BK4829 read 1300 and 2100 Hz? It was made for 1200 and 1800 Hz, or 1200 and
+2400 Hz. **Yes, with the first setting:** ATIS RX and DSC RX work on a real TK11 with the normal build
+(2026-12-31). In a simulation of two generic receivers the second setting made fewer errors, but it was
+never tried on a radio. This optional build compares them:
+
+```bash
+./compile-firmware.sh Fusion -DCMAKE_C_FLAGS=-DTK11_DSC_PROBE
+```
+
+```bash
+./compile-app.sh atisrx atisdscrx
+```
+
+Never test on the marine band: a false distress alert is an offence. Tune the TK11 to 433.650 MHz in
+FM, open ATIS RX or DSC RX, and play the files of [atisrx](../../App/apps/atisrx/test/flipper/) or
+[atisdscrx](../../App/apps/atisdscrx/test/flipper/) with a Flipper Zero, about ten times. Note the top
+line, press **5** for the other setting, and play them again.
+
+The line reads like `A+ -60S03D45L01B02`: the setting (**A** is the one of the normal build), the
+polarity of the last call, the highest level in dBm, then:
+
+| Counter | What it counts |
+| --- | --- |
+| S | Sync words. The modem syncs on the silent carrier before the tones, or earlier in the noise: it then takes everything that follows, for up to 7 seconds |
+| D | Data events, 64 samples each |
+| L | Phasing sequences found: the modem reads the tones |
+| B | Symbols of the last sequence with wrong check bits. Those after the end of the call count too: ATIS RX and DSC RX look for the end, not the adapter |
+
+- **S and D stay still:** the modem does not sync on that carrier. **They go up but not L:** it gives
+  something else than the tones. **L goes up but the app shows nothing:** too many wrong symbols.
+- The normal build has no extra key or status line and uses A.
 
 ## What is not here
 
