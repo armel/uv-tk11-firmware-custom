@@ -197,6 +197,9 @@ settings. The calibration and the start-up logo are shared.
 - In the menu *Channels*, **SetCfg** changes the config at once, without a restart. The top of the screen
   shows `CM`, `C1`... Builds with `-DENABLE_FEAT_F4HWN_CPY_CFG=ON` also offer **CpyCfg** to copy
   the active config to another bank.
+- In Fusion, open **Display → SetFnt** and use UP and DOWN to preview the 12 combinations of
+  text (Normal, Caps or Block) and frequency digits (Terminus, Alt, 7 Segment or Original).
+  MENU saves the choice for the current config. EXIT cancels it. The default is Normal / Terminus.
 - `slots.py --reset-config 1` makes a config blank again.
 - CHIRP reads and writes the config in use.
 
@@ -402,7 +405,7 @@ functions that this port does not have.
 - **Overlay apps**, but not all of them (see above).
 - **No asset packs.** On the UV-K1, fonts, icons, menu labels and QR codes had to leave the small flash of the microcontroller.
   Here the program runs from the large one: they stay in it.
-- **Left out:** SetFnt, USB, AirCopy, RX/TX log, voice, VOX, NOAA,
+- **Left out:** USB, AirCopy, RX/TX log, voice, VOX, NOAA,
   DTMF calling, 1750 Hz.
 
 ## Settings storage

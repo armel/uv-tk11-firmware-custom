@@ -499,9 +499,7 @@ const uint8_t gFontSmallDigits[11][7] =
     {0x00, 0x08, 0x08, 0x08, 0x08, 0x08, 0x00}     // '-'
 };
 */
-#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
-// Read uncompressed from the firmware assets; otherwise these are the
-// byte-for-byte references of the packed fonts below.
+#ifdef FONT_SMALL_UNPACKED
 const uint8_t gFontSmall[95-1][6] FW_ASSET =
 {
 //  {0x00, 0x00, 0x00, 0x00, 0x00, 0x00},    // ' '

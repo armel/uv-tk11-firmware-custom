@@ -1983,7 +1983,7 @@ void UI_DisplayMenu(void)
         const uint8_t badge_w = (uint8_t)(strlen(String) * 4u + 3u);
         const uint8_t badge_x = (uint8_t)(menu_item_x1 +
             (menu_item_x2 - menu_item_x1 + 1u - badge_w) / 2u);
-        UI_MENU_DrawFixedCapsule(String, badge_x, badge_w, 15);
+        UI_MENU_DrawFixedCapsule(String, badge_x, badge_w, 16);
     }
 #endif
 

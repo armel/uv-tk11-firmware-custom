@@ -164,7 +164,7 @@
                 "ENABLE_FEAT_F4HWN_OVERLAY_INFO": false,
                 "ENABLE_FEAT_F4HWN_EXT_FLASH_RW": false,
                 "ENABLE_FEAT_F4HWN_FW_ASSETS": false,
-                "ENABLE_FEAT_F4HWN_SET_FNT": false,
+                "ENABLE_FEAT_F4HWN_SET_FNT": true,
                 "ENABLE_SWD": false,
                 "ENABLE_RX_ONLY": false,
                 "EDITION_STRING": "Fusion",

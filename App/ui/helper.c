@@ -107,7 +107,7 @@ void UI_PrintStringBuffer(const char *pString, uint8_t *buffer, const uint8_t *f
         const unsigned int index = pString[i] - ' ' - 1;
         if (pString[i] > ' ' && pString[i] < 127) {
             const uint32_t offset = i * char_spacing + 1;
-#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+#ifdef FONT_SMALL_UNPACKED
             FW_ASSETS_Read(font + index * FONT_SMALL_WIDTH,
                            buffer + offset, FONT_SMALL_WIDTH);
 #else

@@ -60,9 +60,10 @@ extern const uint8_t gFont3x5[96][3];
 #define FONT_SMALL_WIDTH       6u
 #define FONT_SMALL_GLYPH_COUNT (95u - 1u)
 
-// The small fonts handed to UI_PrintStringBuffer(): uncompressed asset tables
-// (FONT_SMALL_WIDTH bytes per glyph), or 7-bit packed tables in internal flash.
-#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+// SetFnt needs all eight bits of each column for Block descenders.
+// On the TK11 these tables live in the firmware image.
+#if defined(ENABLE_FEAT_F4HWN_SET_FNT) || defined(ENABLE_FEAT_F4HWN_FW_ASSETS)
+    #define FONT_SMALL_UNPACKED
     extern const uint8_t gFontSmall[FONT_SMALL_GLYPH_COUNT][FONT_SMALL_WIDTH];
     #define FONT_SMALL_NORMAL ((const uint8_t *)gFontSmall)
     #ifdef ENABLE_SMALL_BOLD
@@ -88,7 +89,6 @@ extern const uint8_t gFont3x5[96][3];
         extern const uint8_t gFontSmallBoldPacked[FONT_SMALL_PACKED_SIZE];
         #define FONT_SMALL_BOLD gFontSmallBoldPacked
     #endif
-    // Without the firmware assets there is a single text family.
     #define FONT_GetSmallFont(variant, bold) ((void)(variant), (bold) ? FONT_SMALL_BOLD : FONT_SMALL_NORMAL)
 #endif
 #ifndef FONT_SMALL_BOLD

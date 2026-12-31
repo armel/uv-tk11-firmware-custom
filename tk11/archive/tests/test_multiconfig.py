@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configs M, 1, 2 on the simulated radio of emulator.py, with the menus SetCfg and CpyCfg.
+"""Configs M, 1, 2 on the simulated radio of emulator.py, with the menus SetCfg, SetFnt and CpyCfg.
 
     tk11/flash/.venv/bin/python tk11/archive/tests/test_multiconfig.py [--full]    (needs Docker and clang)
 
@@ -76,6 +76,42 @@ def switch(radio: mb.Radio) -> str:
     assert mb.state(radio.flash)["bank"] == 0 and content(radio.flash, 2) == content(second, 2)
     assert mb.changed(before, radio.flash) <= {"state", "config 2", "config M"}
     return "M, 2, then M: each keeps its own frequency; config 2 stays in use after a restart"
+
+
+def fonts(radio: mb.Radio) -> str:
+    """SetFnt is the last item in Display. Start with a blank config."""
+    set_config(radio, 1)
+    menu = keys(START, "MENU", "DOWN", "DOWN", "DOWN", "DOWN", "MENU", "UP", "MENU")
+    at = menu[-1][0] + 300
+    events = menu.copy()
+    for i in range(12):
+        events.append((at, "shot", str(i)))
+        events.append((at + 100, "key", "DOWN" if i < 11 else "MENU"))
+        at += 400
+    shots = radio.on(*events, (at + 1000, "off")).shots
+
+    # Compare only the samples, excluding the label and number of the font.
+    def sample(lcd: bytes) -> tuple:
+        text = lcd[4 * 128 + 50:5 * 128]
+        digits = b"".join(lcd[row * 128 + 50:(row + 1) * 128] for row in (5, 6))
+        return text, digits
+
+    previews = [sample(shots[str(i)]) for i in range(12)]
+    assert len({text for text, _ in previews}) == 3
+    assert len({digits for _, digits in previews}) == 4
+    assert len(set(previews)) == 12
+
+    # Restart, wrap from Block / Original to Normal / Terminus, then cancel.
+    at = menu[-1][0] + 300
+    again = radio.on(*menu, (at, "shot", "saved"), (at + 100, "key", "DOWN"),
+                     (at + 400, "shot", "first"), (at + 500, "key", "EXIT"), (at + 1500, "off"))
+    assert sample(again.shots["saved"]) == previews[-1]
+    assert sample(again.shots["first"]) == previews[0]
+    assert content(radio.flash, 1)[0xA15B] == 11
+    set_config(radio, 2)
+    other = radio.on(*menu, (at, "shot", "default"), (at + 100, "off"))
+    assert sample(other.shots["default"]) == previews[0]
+    return "12 previews, save, restart, cancel and a separate font per config"
 
 
 def same_as_first_use(radio: mb.Radio) -> str:
@@ -183,6 +219,8 @@ def main() -> int:
 
     with ThreadPoolExecutor(5) as pool:
         cases = [switch, same_as_first_use, foreign_data]
+        if "ENABLE_FEAT_F4HWN_SET_FNT" in features():
+            cases.append(fonts)
         if COPY:
             cases.extend([copies, cuts])
         else:
