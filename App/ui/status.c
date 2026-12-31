@@ -277,10 +277,11 @@ void UI_DisplayStatus()
 #ifdef ENABLE_VOX
     // VOX indicator
     if (gEeprom.VOX_SWITCH) {
+        x += 2u;
         FW_ASSETS_COPY(line + x, gFontVox);
         x1 = x + sizeof(gFontVox) + 1u;
+        x += sizeof(gFontVox) + 2u;
     }
-    x += sizeof(gFontVox) + 5u;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN

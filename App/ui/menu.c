@@ -21,6 +21,9 @@
 #include "../app/action.h"
 #include "../app/dtmf.h"
 #include "../app/menu.h"
+#ifdef ENABLE_VOX
+#include "../app/vox.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
 #include "../app/rxtx_log.h"
 #endif
@@ -1153,10 +1156,20 @@ void UI_DisplayMenu(void)
 
         case MENU_VOX:
             #ifdef ENABLE_VOX
-                if (gSubMenuSelection == 0)
+                if (!gEeprom.VOX1_THRESHOLD)
+                    strcpy(String, gSubMenu_NA);
+                else if (gSubMenuSelection == 0)
                     FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
-                else
+                else {
+                    if (gEeprom.VOX_SWITCH && gSubMenuSelection == gEeprom.VOX_LEVEL + 1 &&
+                        gCurrentVfo->Modulation == MODULATION_FM) {
+                        sprintf(String, "Peak %5u", VOX_GetMenuPeak());
+                        UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 5);
+                        sprintf(String, "Trig %5u", VOX_GetTrigger());
+                        UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 6);
+                    }
                     sprintf(String, "%u", gSubMenuSelection);
+                }
             #else
                 strcpy(String, gSubMenu_NA);
             #endif

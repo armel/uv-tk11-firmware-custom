@@ -73,6 +73,29 @@ static bool IsUsable(const SquelchRecord_t *pRecord, uint8_t Level)
            At(pRecord->CloseGlitch, Level) <= 255;
 }
 
+#ifdef ENABLE_VOX
+bool FACTORY_GetVox(uint8_t level, uint16_t *open, uint16_t *close)
+{
+    // Two tables of ten little-endian thresholds, at 0x0A0300 and 0x0A0318.
+    struct {
+        uint16_t open[10], reserved[2], close[10];
+    } table __attribute__((aligned(4)));
+
+    if (level >= 10 || !PY25Q16_ReadFactory(0x0A0300u, &table, sizeof(table)))
+        return false;
+
+    for (unsigned i = 0; i < 10; ++i) {
+        if (!table.close[i] || table.close[i] >= table.open[i] || table.open[i] > 0x07FF ||
+            (i && (table.open[i] <= table.open[i - 1] || table.close[i] <= table.close[i - 1])))
+            return false;
+    }
+
+    *open = table.open[level];
+    *close = table.close[level];
+    return true;
+}
+#endif
+
 #ifndef ENABLE_RX_ONLY
 #define POWER_ADDRESS       0x0A0250u   // one record per band, from the third one on
 

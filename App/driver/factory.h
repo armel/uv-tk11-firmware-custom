@@ -41,6 +41,10 @@ void FACTORY_Init(void);
  * the factory data is missing or does not look as expected. */
 bool FACTORY_GetSquelch(uint32_t Frequency, uint8_t Level, FACTORY_Squelch_t *pSquelch);
 
+#ifdef ENABLE_VOX
+bool FACTORY_GetVox(uint8_t level, uint16_t *open, uint16_t *close);
+#endif
+
 #ifndef ENABLE_RX_ONLY
 /* Setting of the power amplifier for a level of the menu, from 0 (LOW 1) to 6
  * (HIGH). LOW 5, MID and HIGH are the low, medium and high power of the original

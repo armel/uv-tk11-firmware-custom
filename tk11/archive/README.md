@@ -134,7 +134,7 @@ tk11/flash/.venv/bin/python tk11/archive/analysis/compare_radio.py -p /dev/cu.us
 | `test_check_signature.py` | `tk11/archive/analysis/check_signature.py`, against a fake bootloader: reads the chip number, judges a forged signature, and sends nothing. Needs the official firmware |
 | `test_squelch.py` | The factory squelch, with the calibration of two radios, compared with the real function of the official firmware, then with damaged data |
 | `test_transmit.py` | PTT, OnePush, serial bursts, transmit limits and rejection of the receive IF. Compile `Fusion` and `Custom` first. |
-| `test_tx_controls.py` | Fusion on the simulated radio. Checks 1750 Hz with PTT and with a short or long assigned key, including timeout and serial activity. |
+| `test_tx_controls.py` | Fusion on the simulated radio. Checks 1750 Hz, microphone gain, VOX using simulated BK4829 register 0x64 samples, PTT takeover, settings, timeouts and serial activity. |
 | `test_front_end.py` | Compares filter selection with the original firmware and the UHF conversion table with the flash backups. Checks both PLLs across boundaries, sleep and wake. |
 | `check_aprs_send.js` | The modem of the local APRS app with the clock and bus of a TK11, followed by an independent receiver. Run it with `node` |
 | `check_backlight.js` | Runs the backlight driver logic in JavaScript. Checks flash reads, writes and erases. Compares the worst 10 ms brightness error during an APRS FIFO read and a simulated channel save. Run it with `node` |

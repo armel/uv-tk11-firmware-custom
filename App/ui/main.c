@@ -867,7 +867,7 @@ void UI_DisplayAudioScopeOverlay(const uint8_t line, const bool active)
     static uint16_t g_scope_floor      = SCOPE_VOLUME_MIN;     // persistent floor: snaps down fast, rises slowly
     static uint8_t  g_scope_ready      = 0;                    // number of valid samples since TX entry
 
-    // REG_64 (VoiceAmplitudeOut) is only meaningful in TX (mic input).
+    // REG_64 measures the microphone (also used by VOX while listening).
     // FM RX audio is frequency-encoded — no register gives the instantaneous waveform.
 
 // ------------------------------ Sample audio amplitude ------------------------------

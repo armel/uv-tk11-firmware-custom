@@ -43,6 +43,9 @@
     #include "app/rxtx_log.h"
 #endif
 #include "app/scanner.h"
+#ifdef ENABLE_VOX
+#include "app/vox.h"
+#endif
 #if defined(ENABLE_UART) || defined(ENABLE_USB)
     #include "app/uart.h"
     #include "scheduler.h"
@@ -95,8 +98,10 @@ static bool flagSaveVfo;
 static bool flagSaveSettings;
 static bool flagSaveChannel;
 
-#ifdef ENABLE_TX1750
+#if defined(ENABLE_TX1750) || defined(ENABLE_VOX)
 static bool txInputBlocked;
+#endif
+#ifdef ENABLE_TX1750
 static uint8_t toneTicks_10ms;  // zero while holding the assigned key
 #endif
 
@@ -1147,8 +1152,7 @@ void CheckRadioInterrupts(void)
                 uint16_t fskRxSync : 1;
                 uint16_t sqlLost : 1;
                 uint16_t sqlFound : 1;
-                uint16_t voxLost : 1;
-                uint16_t voxFound : 1;
+                uint16_t : 2;  // VOX uses REG_64 instead of these interrupts
                 uint16_t ctcssLost : 1;
                 uint16_t ctcssFound : 1;
                 uint16_t cdcssLost : 1;
@@ -1231,34 +1235,6 @@ void CheckRadioInterrupts(void)
         if (interrupts.ctcssFound)
             g_CTCSS_Lost = false;
 
-#ifdef ENABLE_VOX
-        if (interrupts.voxLost) {
-            g_VOX_Lost         = true;
-            gVoxPauseCountdown = 10;
-
-            if (gEeprom.VOX_SWITCH) {
-                if (gCurrentFunction == FUNCTION_POWER_SAVE && !gRxIdleMode) {
-                    gPowerSave_10ms            = power_save2_10ms;
-                    gPowerSaveCountdownExpired = 0;
-                }
-
-                if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF && (gScheduleDualWatch || gDualWatchCountdown_10ms < dual_watch_count_after_vox_10ms)) {
-                    gDualWatchCountdown_10ms = dual_watch_count_after_vox_10ms;
-                    gScheduleDualWatch = false;
-
-                    // let the user see DW is not active
-                    gDualWatchActive = false;
-                    gUpdateStatus    = true;
-                }
-            }
-        }
-
-        if (interrupts.voxFound) {
-            g_VOX_Lost         = false;
-            gVoxPauseCountdown = 0;
-        }
-#endif
-
         if (interrupts.sqlLost) {
             g_SquelchLost = true;
             BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, true);
@@ -1324,6 +1300,9 @@ void CheckRadioInterrupts(void)
 
 void APP_EndTransmission(void)
 {
+#ifdef ENABLE_VOX
+    VOX_OnTxEnd();
+#endif
 #ifdef ENABLE_TX1750
     if (gTx1750Active) {
         gTx1750Active = false;
@@ -1360,66 +1339,6 @@ void APP_HandleEndTransmission(void) {
 
     gFlagEndTransmission = false;
 }
-
-#ifdef ENABLE_VOX
-static void HandleVox(void)
-{
-#ifdef ENABLE_DTMF_CALLING
-    if (gSetting_KILLED)
-        return;
-#endif
-
-    if (gVoxResumeCountdown == 0) {
-        if (gVoxPauseCountdown)
-            return;
-    }
-    else {
-        g_VOX_Lost         = false;
-        gVoxPauseCountdown = 0;
-    }
-
-#ifdef ENABLE_FMRADIO_EMBEDDED
-    if (gFmRadioMode)
-        return;
-#endif
-
-    if (gCurrentFunction == FUNCTION_RECEIVE || gCurrentFunction == FUNCTION_MONITOR)
-        return;
-
-    if (gScanStateDir != SCAN_OFF)
-        return;
-
-    if (gVOX_NoiseDetected) {
-        if (g_VOX_Lost)
-            gVoxStopCountdown_10ms = vox_stop_count_down_10ms;
-        else if (gVoxStopCountdown_10ms == 0)
-            gVOX_NoiseDetected = false;
-
-        if (gCurrentFunction == FUNCTION_TRANSMIT && !gPttIsPressed && !gVOX_NoiseDetected) {
-            APP_HandleEndTransmission();
-
-            gUpdateStatus        = true;
-            gUpdateDisplay       = true;
-        }
-        return;
-    }
-
-    if (g_VOX_Lost) {
-        gVOX_NoiseDetected = true;
-
-        if (gCurrentFunction == FUNCTION_POWER_SAVE)
-            FUNCTION_Select(FUNCTION_FOREGROUND);
-
-        if (gCurrentFunction != FUNCTION_TRANSMIT && !SerialConfigInProgress()) {
-#ifdef ENABLE_DTMF_CALLING
-            gDTMF_ReplyState = DTMF_REPLY_NONE;
-#endif
-            RADIO_PrepareTX();
-            gUpdateDisplay = true;
-        }
-    }
-}
-#endif
 
 void APP_Update(void)
 {
@@ -1530,11 +1449,16 @@ void APP_Update(void)
         }
 #endif
 
+        bool automatic = false;
 #ifdef ENABLE_TX1750
-        if (gTx1750Active)
+        automatic = gTx1750Active;
+#endif
+#ifdef ENABLE_VOX
+        automatic |= VOX_IsTransmitting();
+#endif
+        if (automatic)
             APP_HandleEndTransmission();  // no PTT release to wait for
         else
-#endif
             APP_EndTransmission();
 
         AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
@@ -1594,6 +1518,7 @@ void APP_Update(void)
 #endif
         && gScanStateDir == SCAN_OFF
         && !gPttIsPressed
+        && gCurrentFunction != FUNCTION_TRANSMIT
         && gCurrentFunction != FUNCTION_POWER_SAVE
 #ifdef ENABLE_FEAT_F4HWN_BEAM
         && !gBeamActive
@@ -1628,15 +1553,13 @@ void APP_Update(void)
     }
 #endif
 
-#ifdef ENABLE_VOX
-    if (gEeprom.VOX_SWITCH)
-        HandleVox();
-#endif
-
     if (gSchedulePowerSave) {
         if (gCurrentFunction == FUNCTION_TRANSMIT
             || gPttIsPressed
             || gKeyBeingHeld
+#ifdef ENABLE_VOX
+            || gEeprom.VOX_SWITCH  // power save shuts down the microphone detector
+#endif
             || gEeprom.BATTERY_SAVE == 0
             || gScanStateDir != SCAN_OFF
             || gCssBackgroundScan
@@ -1771,7 +1694,7 @@ void CheckKeys(void)
     const bool isPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT) && !serialConfigInProgress;
 #endif
 
-#ifdef ENABLE_TX1750
+#if defined(ENABLE_TX1750) || defined(ENABLE_VOX)
     txInputBlocked = serialConfigInProgress;
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     // Keep an injected key blocked through its debounced release event.
@@ -1782,6 +1705,8 @@ void CheckKeys(void)
         injectedKey = false;
     txInputBlocked |= injectedKey;
 #endif
+#endif
+#ifdef ENABLE_TX1750
     if (gTx1750Active && (txInputBlocked || (toneTicks_10ms && --toneTicks_10ms == 0)))
         APP_HandleEndTransmission();
 #endif
@@ -1861,6 +1786,11 @@ void CheckKeys(void)
 
     // scan the hardware keys
     KEY_Code_t Key = KEYBOARD_Poll();
+#ifdef ENABLE_VOX
+    // A key click can cross the microphone threshold before debounce completes.
+    if (gEeprom.VOX_SWITCH && Key != KEY_INVALID)
+        VOX_OnKeyPress();
+#endif
 
     if (Key != KEY_INVALID) // any key pressed
         boot_counter_10ms = 0;   // cancel boot screen/beeps if any key pressed
@@ -2034,14 +1964,6 @@ void APP_TimeSlice10ms(void)
     #endif
 #endif
 
-#ifdef ENABLE_VOX
-    if (gVoxResumeCountdown > 0)
-        gVoxResumeCountdown--;
-
-    if (gVoxPauseCountdown > 0)
-        gVoxPauseCountdown--;
-#endif
-
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
         // repeater tail tone elimination
         if (gRTTECountdown_10ms > 0) {
@@ -2080,6 +2002,9 @@ void APP_TimeSlice10ms(void)
 #endif
 
     CheckKeys();
+#ifdef ENABLE_VOX
+    VOX_Tick10ms(txInputBlocked);
+#endif
 }
 
 void cancelUserInputModes(void)

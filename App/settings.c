@@ -23,6 +23,7 @@
 #endif
 #include "driver/bk1080.h"
 #include "driver/bk4819.h"
+#include "driver/factory.h"
 #include "driver/py25q16.h"
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
     #include "font.h"
@@ -34,6 +35,19 @@
 #define SETTINGS_SCAN_MIX_ADDR 0x00A170u
 
 EEPROM_Config_t gEeprom = { 0 };
+
+#ifdef ENABLE_VOX
+void SETTINGS_SetVox(bool enabled, uint8_t level)
+{
+    gEeprom.VOX_LEVEL = level;
+    if (!FACTORY_GetVox(level, &gEeprom.VOX1_THRESHOLD, &gEeprom.VOX0_THRESHOLD)) {
+        gEeprom.VOX1_THRESHOLD = gEeprom.VOX0_THRESHOLD = 0;
+        enabled = false;
+    }
+    gEeprom.VOX_SWITCH = enabled;
+    gVoxResumeCountdown = 80;
+}
+#endif
 
 // Load a DTMF code from EEPROM, falling back to default_val if invalid.
 static void SETTINGS_LoadEepromDtmf(uint32_t addr, char *dest, size_t size, const char *default_val)
@@ -191,8 +205,8 @@ void SETTINGS_InitEEPROM(void)
     gEeprom.MENU_LOCK = (Data[4] & 0x02) != 0;
     gEeprom.SET_KEY = ((Data[4] >> 2) & 0x0F) > 4 ? 0 : (Data[4] >> 2) & 0x0F;
     #ifdef ENABLE_VOX
-        gEeprom.VOX_SWITCH       = (Data[5] <  2) ? Data[5] : false;
-        gEeprom.VOX_LEVEL        = (Data[6] < 10) ? Data[6] : 1;
+        // Also runs when changing configuration without restarting the radio.
+        SETTINGS_SetVox(Data[5] == 1 && Data[6] < 10, Data[6] < 10 ? Data[6] : 1);
     #endif
     gEeprom.MIC_SENSITIVITY      = (Data[7] <  9) ? Data[7] : 4;
 
@@ -599,17 +613,6 @@ void SETTINGS_LoadCalibration(void)
     if (gBatteryCalibration[3] < 1500 || gBatteryCalibration[3] > 3500)
         gBatteryCalibration[3] = 2000;
     gBatteryCalibration[5] = 2300;
-
-    #ifdef ENABLE_VOX
-        // 0x1F50
-        PY25Q16_ReadBuffer(0x010000 + 0x150 + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX1_THRESHOLD, 2);
-        // 0x1F68
-        PY25Q16_ReadBuffer(0x010000 + 0x168 + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX0_THRESHOLD, 2);
-    #endif
-
-    //PY25Q16_ReadBuffer(0x1F80 + gEeprom.MIC_SENSITIVITY, &Mic, 1);
-    //gEeprom.MIC_SENSITIVITY_TUNING = (Mic < 32) ? Mic : 15;
-    gEeprom.MIC_SENSITIVITY_TUNING = gMicGain_dB2[gEeprom.MIC_SENSITIVITY];
 
     {
         struct

@@ -420,8 +420,7 @@ functions that this port does not have.
 - **Overlay apps**, but not all of them (see above).
 - **No asset packs.** On the UV-K1, fonts, icons, menu labels and QR codes had to leave the small flash of the microcontroller.
   Here the program runs from the large one: they stay in it.
-- **Left out:** USB, AirCopy, voice, VOX, NOAA,
-  DTMF calling.
+- **Left out:** USB, AirCopy, voice, NOAA, DTMF calling.
 
 ## Settings storage
 
@@ -510,7 +509,25 @@ Inside these limits the menus work as on the UV-K1:
 
 For a 1750 Hz repeater tone, hold PTT and press SIDE2. You can also assign `1750Hz` to a key.
 A short press sends one second of tone. A long press sends it until release or `TxTOut`.
-The DTMF side tone setting controls whether you hear it through the speaker.
+The `D ST` setting controls whether you hear it through the speaker.
+
+For hands-free FM transmission, choose `Radio → VOX` (off by default). Level 1 is the most
+sensitive, level 10 needs the loudest voice. Hold `7` or assign the `VOX` key action to toggle
+the selected level. `F + 7` still opens the apps menu. The status line shows `VX` when VOX is on.
+
+With VOX enabled in FM, return to `Radio → VOX` to check the microphone without triggering
+VOX. `Peak` shows the highest microphone reading in the last 100 ms and `Trig` the current
+threshold, both in raw BK4829 units. Both appear for the saved level. `Audio → Mic` changes the
+gain for both VOX and PTT.
+
+On the main screen, give the radio 800 ms of quiet after leaving the menu. It measures the
+background and raises the factory thresholds if needed. VOX samples register 0x64 every 10 ms.
+Five consecutive readings above the threshold start transmission. One second below the release
+threshold ends it. PTT can take over, and after a timeout VOX waits for silence.
+Battery saving pauses while VOX is on. If the factory thresholds are missing or inconsistent,
+the menu shows `N/A`.
+
+The 1750 Hz shortcut and VOX both worked in the simulator and on a TK11.
 
 The menu `Power` (or F+6) works as on the UV-K10 Pro, from the factory calibration of the radio:
 

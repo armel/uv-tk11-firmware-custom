@@ -67,6 +67,10 @@ def build(work: Path, preset: str = "Fusion") -> None:
     name = "static void Bus_Write(uint32_t Chip, uint8_t Register, uint16_t Data)\n{\n"
     assert driver.count(name) == 1
     driver = driver.replace(name, f"extern void RADIO_Bus(int, int, int);\n{name}    RADIO_Bus(Chip == RX1, Register, Data);\n")
+    name = "uint16_t BK4819_ReadRegister(BK4819_REGISTER_t Register)\n{\n"
+    assert driver.count(name) == 1
+    driver = driver.replace(name, f"extern uint16_t RADIO_Read(uint8_t);\n{name}"
+                            "    if (Register == 0x0C || Register == 2 || Register == 0x31 || Register == 0x64) return RADIO_Read(Register);\n")
     (work / "bk4829.c").write_text(driver)
     lines = [line.replace("-c /src/App/driver/bk4829.c", "-c /work/bk4829.c") for line in lines]
     lines += [f"arm-none-eabi-gcc {CPU} {options} -c /src/Core/Src/{name}.S -o objects/{name}.o" for name in ("appcall", "ramprobe")]
@@ -108,6 +112,8 @@ class Run:
         for time, what, *more in events:
             if what == "key":
                 lines.append(f"{time} key {KEYS[more[0]]} {more[1] if len(more) > 1 else 100}")
+            elif what in ("irq", "mic"):
+                lines.append(f"{time} {what} {more[0]}")
             elif what in ("burst", "break"):
                 lines.append(f"{time} {what}")
             elif what == "shot":

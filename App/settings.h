@@ -239,7 +239,6 @@ typedef struct {
     uint8_t               KEY_2_SHORT_PRESS_ACTION;
     uint8_t               KEY_2_LONG_PRESS_ACTION;
     uint8_t               MIC_SENSITIVITY;
-    uint8_t               MIC_SENSITIVITY_TUNING;
     uint16_t              CHAN_1_CALL;
 #ifdef ENABLE_DTMF_CALLING
     char                  ANI_DTMF_ID[8];
@@ -327,6 +326,9 @@ void     SETTINGS_InitEEPROM(bool preserve_display_mode);
 void     SETTINGS_InitEEPROM(void);
 #endif
 void     SETTINGS_LoadCalibration(void);
+#ifdef ENABLE_VOX
+void     SETTINGS_SetVox(bool enabled, uint8_t level);
+#endif
 uint32_t SETTINGS_FetchChannelFrequency(const uint16_t channel);
 bool     SETTINGS_FetchChannelScanInfo(const uint16_t channel, uint32_t *frequency, ModulationMode_t *modulation);
 bool     SETTINGS_FetchChannelScanDisplayInfo(const uint16_t channel, ChannelScanDisplayInfo_t *info);

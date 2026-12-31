@@ -772,10 +772,7 @@ void MENU_AcceptSetting(void)
 
         #ifdef ENABLE_VOX
             case MENU_VOX:
-                gEeprom.VOX_SWITCH = gSubMenuSelection != 0;
-                if (gEeprom.VOX_SWITCH)
-                    gEeprom.VOX_LEVEL = gSubMenuSelection - 1;
-                SETTINGS_LoadCalibration();
+                SETTINGS_SetVox(gSubMenuSelection != 0, gSubMenuSelection ? gSubMenuSelection - 1 : gEeprom.VOX_LEVEL);
                 gFlagReconfigureVfos = true;
                 gUpdateStatus        = true;
                 break;
@@ -841,7 +838,6 @@ void MENU_AcceptSetting(void)
 
         case MENU_MIC:
             gEeprom.MIC_SENSITIVITY = gSubMenuSelection;
-            SETTINGS_LoadCalibration();
             gFlagReconfigureVfos = true;
             break;
 

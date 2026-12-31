@@ -89,6 +89,7 @@ static char script[8192]; static char *next = script;
 static uint32_t now, us;                /* since the power came on */
 static int key = KEY_INVALID; static uint32_t keyEnd, pttEnd;
 static unsigned pendingBytes;
+static uint16_t irqMask, irqPending, irqStatus, reg31, micAmplitude;
 static uint32_t number(char **p) { uint32_t v = 0; while (**p == ' ') ++*p; while (**p >= '0' && **p <= '9') v = v * 10 + *(*p)++ - '0'; return v; }
 static void events(void) {
     if (key != KEY_INVALID && now >= keyEnd) key = KEY_INVALID;
@@ -104,6 +105,13 @@ static void events(void) {
             else { key = button; keyEnd = until; }
         }
         else if (!strncmp(p, "shot", 4)) { uint8_t s[1024]; for (int i = 0; i < 1024; i++) s[i] = lcd[i / 128][i % 128 + 4]; save(p + 5, s, sizeof s); }
+        else if (!strncmp(p, "mic ", 4)) { p += 4; micAmplitude = number(&p); }
+        else if (!strncmp(p, "irq ", 4)) {
+            p += 4;
+            uint16_t flags = number(&p);
+            if (!(reg31 & 4)) flags &= ~0x30;  /* VOX disabled */
+            irqPending |= flags & irqMask;
+        }
         else if (!strcmp(p, "burst")) pendingBytes = 2;
         else if (!strcmp(p, "break")) pendingBytes = 1;
         else if (!strcmp(p, "off")) stop(0);
@@ -144,7 +152,18 @@ static void soundPin(void) {
     last = state;
 }
 void RADIO_Bus(int chip, int address, int value) {
+    if (chip == 0) {
+        if (address == 0x31) reg31 = value;
+        if (address == 0x3F) irqMask = value;
+        if (address == 2 && !value) { irqStatus = irqPending; irqPending = 0; }
+    }
     if (bus) LOG("bus: %u ms, chip %d %d=%d\n", (unsigned)now, chip, address, value);
+}
+uint16_t RADIO_Read(uint8_t address) {
+    if (address == 0x31) return reg31;
+    if (address == 0x64) return (reg31 & 4) ? micAmplitude : 0;
+    if (address == 0x0C) return irqPending != 0;
+    return irqStatus;
 }
 
 /* ---- time ---- */

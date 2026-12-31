@@ -166,6 +166,11 @@ bool ACTION_IsAvailable(uint8_t action)
     if (action >= ACTION_OPT_LEN || action_opt_table[action] == NULL)
         return false;
 
+#ifdef ENABLE_VOX
+    if (action == ACTION_OPT_VOX && !gEeprom.VOX1_THRESHOLD)
+        return false;
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     /* An action that opens an overlay app is available once an app holds
      * its shortcut: the switch picks the shortcut ID. */
@@ -724,7 +729,11 @@ static void ACTION_1750(void)
 #ifdef ENABLE_VOX
 void ACTION_Vox(void)
 {
-    gEeprom.VOX_SWITCH   = !gEeprom.VOX_SWITCH;
+    if (!ACTION_IsAvailable(ACTION_OPT_VOX)) {
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+        return;
+    }
+    SETTINGS_SetVox(!gEeprom.VOX_SWITCH, gEeprom.VOX_LEVEL);
     gRequestSaveSettings = true;
     gFlagReconfigureVfos = true;
     gUpdateStatus        = true;

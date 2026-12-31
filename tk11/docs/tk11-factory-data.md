@@ -141,8 +141,8 @@ bands are round: only the former look measured on each radio.
 | Address | Type | Content | In this port |
 | --- | --- | --- | --- |
 | `0x0A02F0` | 6 x u16 | Battery thresholds in mV: 5000, 6800, 7200, 7600, 8000, 9000, the same on the two radios examined | not read; the curve of `App/helper/battery.c` follows 6800 and 7600 |
-| `0x0A0300` | 10 x u16 | VOX, one per level | not used, no VOX |
-| `0x0A0318` | 10 x u16 | VOX, one per level | not used, no VOX |
+| `0x0A0300` | 10 x u16 | VOX opening thresholds | `FACTORY_GetVox`, BK4829 register 0x46 |
+| `0x0A0318` | 10 x u16 | VOX closing thresholds | `FACTORY_GetVox`, BK4829 register 0x79 |
 | `0x0A0330` | 5 x u8 | Microphone gain, one per level | not used |
 | `0x0A0338` | 2 x s16 | Crystal offset of each radio chip, a few units | not used |
 | `0x0A033C` | 2 x (u8, u8) | Volume gain and DAC gain of each radio chip | not used |

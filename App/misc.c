@@ -62,9 +62,6 @@ const uint8_t     scan_delay_10ms                  =   210 / 10;   // 210ms
     const uint16_t    dual_watch_count_noaa_10ms       =    70 / 10;   // 70ms
 #endif
 
-#ifdef ENABLE_VOX
-    const uint16_t dual_watch_count_after_vox_10ms  =   200 / 10;   // 200ms
-#endif
 const uint16_t    dual_watch_count_toggle_10ms     =   100 / 10;   // 100ms between VFO toggles
 
 const uint16_t    scan_pause_delay_in_1_10ms       =  5000 / 10;   // 5 seconds
@@ -274,10 +271,7 @@ uint8_t           gCDCSSCodeType;
 bool              g_CTCSS_Lost;
 bool              g_CxCSS_TAIL_Found;
 #ifdef ENABLE_VOX
-    bool          g_VOX_Lost;
-    bool          gVOX_NoiseDetected;
     uint16_t      gVoxResumeCountdown;
-    uint16_t      gVoxPauseCountdown;
 #endif
 bool              g_SquelchLost;
 

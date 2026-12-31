@@ -6,12 +6,13 @@
 The power is cut in the middle of the changes of the flash: a part of them, or all with --full.
 """
 
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 import test_multiboot as mb
-from common import directory, features, merged
+from common import directory, features, merged, settled
 from emulator import POWER_CUT, SWITCHED_OFF, build
 
 SECTOR = 0x1000
@@ -76,6 +77,25 @@ def switch(radio: mb.Radio) -> str:
     assert mb.state(radio.flash)["bank"] == 0 and content(radio.flash, 2) == content(second, 2)
     assert mb.changed(before, radio.flash) <= {"state", "config 2", "config M"}
     return "M, 2, then M: each keeps its own frequency; config 2 stays in use after a restart"
+
+
+def vox_gain(radio: mb.Radio) -> str:
+    """Switch live from config 1 (high Mic, VOX 10) to M (low Mic, VOX 1)."""
+    set_config(radio, 1)
+    data = bytearray(settled(radio.flash))
+    main = directory(data)[1][11] * SECTOR
+    other = mb.config(1) + 0xA000
+    data[main + 5:main + 8] = bytes([1, 0, 0])
+    data[other + 5:other + 8] = bytes([1, 9, 8])
+    radio.flash = bytes(data)
+    run = set_config(radio, 0, BUS="1")
+    assert mb.state(run.flash)["bank"] == 0
+    for reg, before, after in ((0x7D, 0xE940 | 63, 0xE940 | 3),
+                               (0x46, 0x6000 | 460, 0x6000 | 100),
+                               (0x79, 0x1800 | 420, 0x1800 | 80)):
+        values = [int(v) for v in re.findall(rf"chip 0 {reg}=(\d+)", run.log)]
+        assert before in values and values[-1] == after, (reg, values)
+    return "VOX thresholds and Mic gain follow the new config without a restart"
 
 
 def fonts(radio: mb.Radio) -> str:
@@ -219,6 +239,8 @@ def main() -> int:
 
     with ThreadPoolExecutor(5) as pool:
         cases = [switch, same_as_first_use, foreign_data]
+        if "ENABLE_VOX" in features():
+            cases.append(vox_gain)
         if "ENABLE_FEAT_F4HWN_SET_FNT" in features():
             cases.append(fonts)
         if COPY:

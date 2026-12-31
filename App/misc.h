@@ -127,9 +127,6 @@ extern const uint16_t        dual_watch_count_after_1_10ms;
 extern const uint16_t        dual_watch_count_after_2_10ms;
 extern const uint16_t        dual_watch_count_toggle_10ms;
 extern const uint16_t        dual_watch_count_noaa_10ms;
-#ifdef ENABLE_VOX
-    extern const uint16_t    dual_watch_count_after_vox_10ms;
-#endif
 
 extern const uint16_t        scan_pause_delay_in_1_10ms;
 extern const uint16_t        scan_pause_delay_in_2_10ms;
@@ -415,10 +412,7 @@ extern uint8_t               gCDCSSCodeType;
 extern bool                  g_CTCSS_Lost;
 extern bool                  g_CxCSS_TAIL_Found;
 #ifdef ENABLE_VOX
-    extern bool              g_VOX_Lost;
-    extern bool              gVOX_NoiseDetected;
     extern uint16_t          gVoxResumeCountdown;
-    extern uint16_t          gVoxPauseCountdown;
 #endif
 
 // true means we are receiving signal

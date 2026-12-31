@@ -850,15 +850,10 @@ void BK4819_SetTailDetection(const uint32_t freq_10Hz)
 
 void BK4819_EnableVox(uint16_t VoxEnableThreshold, uint16_t VoxDisableThreshold)
 {
-    //VOX Algorithm
-    //if (voxamp>VoxEnableThreshold)                VOX = 1;
-    //else
-    //if (voxamp<VoxDisableThreshold) (After Delay) VOX = 0;
-
     const uint16_t REG_31_Value = BK4819_ReadRegister(BK4819_REG_31);
 
-    // 0xA000 is undocumented?
-    BK4819_WriteRegister(BK4819_REG_46, 0xA000 | (VoxEnableThreshold & 0x07FF));
+    // Keep the BK4829 mode bits from initialization (REG_46 = 0x600A).
+    BK4819_WriteRegister(BK4819_REG_46, 0x6000 | (VoxEnableThreshold & 0x07FF));
 
     // 0x1800 is undocumented?
     BK4819_WriteRegister(BK4819_REG_79, 0x1800 | (VoxDisableThreshold & 0x07FF));
