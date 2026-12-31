@@ -1,5 +1,5 @@
-F4HWN Edition Fusion firmware for Quansheng UV-K1 and UV-K5 V3
-================================================================
+F4HWN Edition Fusion firmware for Quansheng TK11
+================================================
 
 This product includes software originally developed by Dual Tachyon
 for the Quansheng UV-K5 open-source firmware project:
@@ -43,22 +43,21 @@ by fagci:
   https://github.com/fagci
 
 The TK11 port was made possible by information obtained from Quansheng, by the notes
-of Mikhail @fagci, and by the work of @Daniel-Mor on the encryption of the 5.x firmware:
+of Mikhail @fagci, and by the work of @Daniel-Mor on the encryption of the 5.x bootloader:
 
   https://github.com/fagci/tk11-fw
 
 Third-party components
 ----------------------
 
-This product includes CherryUSB by sakumisu, licensed under the
-Apache License, Version 2.0. Its license is included at:
+This product includes Arm CMSIS headers in Drivers/CMSIS/Include/.
+The Cortex-M3 headers (core_cm3.h, core_cmFunc.h and core_cmInstr.h)
+contain Arm's copyright notice, redistribution conditions and disclaimer.
+The compiler headers (cmsis_compiler.h and cmsis_gcc.h) are licensed
+under the Apache License, Version 2.0.
 
-  Middlewares/CherryUSB/LICENSE
-
-This product includes CMSIS Version 5 by Arm, licensed under the
-Apache License, Version 2.0. Its license is included at:
-
-  App/external/CMSIS_5/LICENSE.txt
+The TK11 firmware links against MVSilicon's AP8048 driver library
+in Drivers/AP8048_Driver/driver.a.
 
 This product includes the embedded printf implementation by Marco
 Paland, licensed under the MIT License. Its license is included at:
