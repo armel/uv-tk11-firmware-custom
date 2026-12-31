@@ -692,14 +692,10 @@ typedef struct app_api {
     uint64_t (*idivmod)(int32_t n, int32_t d);
     uint64_t (*uidivmod)(uint32_t n, uint32_t d);
 
-    /* ---- API level 2: zero-code Labs system information ----
-     * Valid only with APP_CAP_SYSINFO (the loader sets them only with
-     * ENABLE_FEAT_F4HWN_OVERLAY_INFO, NULL otherwise).  The fields themselves
-     * are in the layout of every build, not under that #ifdef: apps are built
-     * apart from the firmware and mostly without the define, so an #ifdef here
-     * would put every later service at one offset in the app (276) and another
-     * in a Labs firmware (328), and the app would call the wrong address.
-     * Costs nothing in Labs, the only edition with overlay apps. */
+    /* ---- API level 2: system information ----
+     * APP_CAP_TK11_INFO supplies the fields through sys_battery_voltage
+     * and sys_battery_percent. The remaining fields are NULL on the TK11.
+     * Always keep these slots at the same offsets in both builds. */
     const char *sys_edition;
     const char *sys_version;
     const char *sys_build_date;

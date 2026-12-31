@@ -2,7 +2,7 @@
 """Installs overlay apps in a TK11, lists them or removes them.
 
 Build the supported .app files with ./compile-app.sh in the TK11 project.
-For FlashMap use the TK11 build. The radio must run Fusion, switched on
+For FlashMap and SystemInfo use the TK11 builds. The radio must run Fusion, switched on
 normally or in its Apps menu (F, then 7), outside any app.
 
     tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX
@@ -46,12 +46,13 @@ MAGIC = b"FAP1"
 BLOCK = 128
 KEEP, REPLACE, PAGES = 0, 1, 2      # what 0x0732 erases
 
-# What an app may ask for. This firmware offers the first five.
+# What an app may ask for. This firmware offers the first six.
 CAPABILITIES = {0x01: "the broadcast FM receiver", 0x10: "the exchange of channels", 0x20: "the settings of another app",
                 0x80000000: "a TK11", 0x40000000: "read-only access to TK11 layout 2",
+                0x20000000: "TK11 system information",
                 0x08: "the system information of the UV-K1", 0x40: "the serial port",
                 0x80: "direct access to the flash", 0x04: "an earlier exchange of channels"}
-OFFERED = 0xC0000031
+OFFERED = 0xE0000031
 
 # Apps of the UV-K1 that use the registers of its chip: APP_K1_CHIP in app_overlay.c
 K1_CHIP = ("CW Keyer", "CW Mem", "CW Trainer", "CW USB", "EPIRB 406", "Hell Maze", "Scan 406")
@@ -349,6 +350,9 @@ class Installer(Survey):
             if app.needs & 1:
                 raise RadioError(f"{app.name} needs the FM radio: ENABLE_FMRADIO is probably off in the preset "
                                  "of this firmware. Nothing was installed.") from None
+            if app.needs & 0x20000000:
+                raise RadioError(f"{app.name} needs Fusion with TK11 system information. "
+                                 f"{error}. Nothing was installed.") from None
             if app.needs & 0x40000000:
                 raise RadioError(f"{app.name} needs Fusion with read access to TK11 layout 2. "
                                  f"{error}. Nothing was installed.") from None

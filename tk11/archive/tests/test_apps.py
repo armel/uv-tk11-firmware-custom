@@ -11,6 +11,7 @@ import re
 import struct
 import subprocess
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -313,6 +314,52 @@ def rflog() -> None:
           and after[start + 108] == 8 and after[start + 127] == 0xA5)
 
 
+def system_info() -> None:
+    app = APPS / "SystemInfo.app"
+    flash, done = installed(BASE, app, name="info-install")
+    check("SystemInfo requires the TK11 services", done.returncode == 0 and
+          tool.File(app).needs == 0xA0000000, done.stderr)
+    events = [(4300, "key", "MENU"), (5000, "shot", "1")]
+    for i in range(2, 9):
+        at = 5300 + 500 * (i - 2)
+        events += [(at, "key", str(i)), (at + 350, "shot", str(i))]
+    events += [(9000, "key", "EXIT"), (9500, "off")]
+    info = play(flash, "info-sections", events)
+    check("eight SystemInfo sections, no changes outside the launcher journal",
+          len(set(info.shots.values())) == 8 and changed(flash, info.flash) <= {JOURNAL}, info.log)
+
+    # Give the first memory of config M a VHF frequency and scan list 1.
+    memory = bytearray(flash)
+    sectors = directory(flash)[1]
+    struct.pack_into("<I12x", memory, sectors[1] * PAGE, 14550000)
+    struct.pack_into("<H", memory, sectors[9] * PAGE, 0x0102)
+    more = play(bytes(memory), "info-channel", events)
+    check("SystemInfo reads channels from the active config", all(
+        info.shots[k][128:] != more.shots[k][128:] for k in ("5", "6")), more.log)
+
+    if "ENABLE_FEAT_F4HWN_QRCODE" not in features():
+        return
+    up = ["UP"] * (2 if "ENABLE_FEAT_F4HWN_SET_FNT" in features() else 1)
+    keys = ["MENU", "DOWN", "DOWN", "DOWN", "DOWN", "MENU", *up, "MENU", "UP", "UP"]
+    pages = []
+    for i, key in enumerate(keys):
+        at = 3500 + 400 * i
+        pages.append((at, "key", key))
+        if i >= len(keys) - 2:
+            pages.append((at + 300, "shot", "wiki" if i == len(keys) - 2 else "code"))
+    menu = Run(WORK, BASE, [*pages, (8500, "off")], "sysinf-menu")
+
+    def qr(lcd, left, top):
+        return bytes((lcd[y // 8 * 128 + x] >> (y % 8)) & 1
+                     for y in range(top, top + 33) for x in range(left, left + 33))
+
+    # Reference matrices decoded as github.com/armel/uv-tk11-firmware-custom and its /wiki.
+    for label, page, crc in (("code", "7", 0x9C55CA87), ("wiki", "8", 0xE8E7A362)):
+        matrix = qr(menu.shots[label], 72, 28)
+        check(f"SysInf and SystemInfo show the TK11 {label} QR", zlib.crc32(matrix) == crc and
+              matrix == qr(info.shots[page], 47, 24), menu.log)
+
+
 def one_by_one(path: Path):
     flash, done = installed(BASE, path)
     if done.returncode:
@@ -340,7 +387,7 @@ MAIN = Run(WORK, FLASH, [(4500, "shot", "main"), (5000, "off")], name="plain").s
 with ThreadPoolExecutor(8) as threads:
     groups = [threads.submit(group) for group in (installation, noise, late_answers, foreign_pages, fm_radio,
                                                   shortcuts, spectrum_conversion, games, resume, crashes, power_cuts,
-                                                  flashmap, rflog)]
+                                                  flashmap, rflog, system_info)]
     done = list(threads.map(one_by_one, apps))
     for group in groups:
         group.result()

@@ -179,7 +179,7 @@ a small one of its own: it keeps its fonts, icons and texts, and needs no asset 
     <tr><td><strong>Multiboot</strong></td><td>slots M, 1, 2, 3, 4<br>128 KB each</td><td>slots M, 1, 2<br>192 KB each</td><td>An image can be 188 KB instead of 118.</td></tr>
     <tr><td><strong>Firmware assets</strong></td><td>5 × 16 KB</td><td>none</td><td>They stay in the program.</td></tr>
     <tr><td><strong>Multiconfig</strong></td><td>configs M, 1, 2, 3, 4<br>64 KB each</td><td>configs M, 1, 2<br>44 KB each</td><td>Exactly the 11 sectors a config uses; a log of the changes fills 7 of the 9 KB left inside them. The calibration and the logo stay shared.</td></tr>
-    <tr><td><strong>Overlay apps</strong></td><td>192 pages of 4 KB</td><td>129 pages of 4 KB, in one piece, then a page for the journal</td><td>The 25 apps built here take 103 pages, 47 of them for Bad Apple alone.</td></tr>
+    <tr><td><strong>Overlay apps</strong></td><td>192 pages of 4 KB</td><td>129 pages of 4 KB, in one piece, then a page for the journal</td><td>The 26 apps built here take 105 pages, 47 of them for Bad Apple alone.</td></tr>
     <tr><td><strong>Logs</strong></td><td>RX/TX 32 KB, APRS 8 KB</td><td>the same</td><td>Enable RfLog in the Radio menu to record RX and TX.</td></tr>
     <tr><td><strong>Multiboot state, workspace</strong></td><td>8 KB and 4 KB</td><td>the same</td><td></td></tr>
   </tbody>
@@ -333,7 +333,7 @@ The <a href="../../README.md">README</a> has the list.</p>
 "use strict";
 
 /* To update after a build: size of build/Fusion/f4hwn.fusion.bin, and _end in the .map */
-const FIRMWARE_BYTES = 120440;
+const FIRMWARE_BYTES = 120476;
 const RAM_END = 0x20006088;
 
 /* Output of tk11/tools/memory_map.py on a radio, 32 sectors per line, after freeing 0x156000 and

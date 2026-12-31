@@ -227,6 +227,8 @@ typedef struct {
 #define APP_CAP_FLASH_RW      0x00000080u
 /* Physical reads only, on a TK11 with layout 2. Earlier builds lack this service. */
 #define APP_CAP_TK11_MAP2     0x40000000u
+/* Firmware identity, memory limits and battery for the TK11 SystemInfo app. */
+#define APP_CAP_TK11_INFO     0x20000000u
 /* TK11 only: the app was built for this radio, and may use its registers or its flash
  * layout. The firmware of the UV-K1 does not know this bit, and refuses the app. */
 #define APP_CAP_TK11          0x80000000u

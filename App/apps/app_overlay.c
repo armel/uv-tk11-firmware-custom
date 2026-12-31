@@ -65,6 +65,7 @@
 #include "scheduler.h"
 #include "helper/battery.h"
 #include "settings.h"
+#include "version.h"
 #include "misc.h"   /* dBmCorrTable */
 #include "apps/app_menu.h"
 #include "apps/pocsag_rx.h"
@@ -125,6 +126,9 @@ enum {
 #endif
 #if defined(ENABLE_FEAT_F4HWN_FLASH_READ) && LAYOUT_VERSION == 2
                        | APP_CAP_TK11_MAP2
+#endif
+#if defined(ENABLE_FEAT_F4HWN) && LAYOUT_VERSION == 2
+                       | APP_CAP_TK11_INFO
 #endif
 /* Keep APP_CAP_SYSINFO off: those apps access registers of the UV-K1. */
                        | APP_CAP_TK11
@@ -2080,6 +2084,9 @@ static int32_t app_flash_read(uint8_t op, uint32_t address, void *buffer, uint16
 }
 #endif
 
+/* As on the SysInf menu, RAM includes the overlay and stack. */
+extern uint8_t _ebss, _eflash_used;
+
 /* All services are immutable.  Keeping the table in flash avoids rebuilding a
  * roughly quarter-kilobyte automatic object on every launch and removes that
  * object from the launcher's stack frame. */
@@ -2168,6 +2175,16 @@ static const app_api_t app_api = {
     .asset_read       = app_asset_read,
     .idivmod          = __aeabi_idivmod,
     .uidivmod         = __aeabi_uidivmod,
+#ifdef ENABLE_FEAT_F4HWN
+    .sys_edition         = Edition,
+    .sys_version         = DisplayVersion,
+    .sys_build_date      = BuildDate,
+    .sys_build_time      = BuildTime,
+    .sys_build_commit    = BuildCommit,
+    .sys_flash_end       = &_eflash_used,
+    .sys_ram_end         = &_ebss,
+    .sys_battery_voltage = &gBatteryVoltageAverage,
+#endif
     .sys_battery_percent = BATTERY_VoltsToPercent,
     .append_i32          = app_append_i32,
     .af_capture_open     = app_af_capture_open,

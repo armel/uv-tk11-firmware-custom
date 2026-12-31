@@ -74,9 +74,10 @@ mkdir -p "$OUT_DIR"
 # Only this copy is mounted in Docker. The fonts and tone tables come from Fusion.
 work=$(mktemp -d "$PWD/build/overlay.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/App/driver"
+mkdir -p "$work/App/driver" "$work/App/ui"
 cp -R "$APPS_DIR" "$work/App/"
 cp App/font.c App/dcs.c "$work/App/"
+cp App/ui/tk11_qr.h "$work/App/ui/"
 cp App/driver/flash_layout.h App/driver/mb_flash.h "$work/App/driver/"
 APPS_DIR="$work/App/apps"
 

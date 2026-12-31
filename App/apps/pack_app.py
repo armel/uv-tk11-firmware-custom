@@ -86,6 +86,7 @@ CAPABILITIES = {
     "serial": cdefine("app_overlay.h", "APP_CAP_SERIAL"),
     "flashrw": cdefine("app_overlay.h", "APP_CAP_FLASH_RW"),
     "tk11": cdefine("app_overlay.h", "APP_CAP_TK11"),
+    "tk11info": cdefine("app_overlay.h", "APP_CAP_TK11_INFO"),
     "tk11map2": cdefine("app_overlay.h", "APP_CAP_TK11_MAP2"),
 }
 
