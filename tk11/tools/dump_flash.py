@@ -15,7 +15,7 @@ import sys
 import time
 
 from backup_factory import RadioError, new_copy, save_copy, serial
-from memory_map import (OURS, READ_ERROR, SECTOR, SIZES, Frozen, Survey, kb, progress,
+from memory_map import (LOGO, LOGO_MARK, OURS, READ_ERROR, SECTOR, Frozen, Survey, kb, progress,
                         show_flash, survey_flash)
 
 BLOCK = 256
@@ -24,7 +24,7 @@ ERASED = b"\xff"
 # Left by the original firmware where this one looks for blank sectors
 KNOWN = {
     0x0C5000: "sound", 0x0C6000: "sound", 0x0C7000: "sound", 0x0C8000: "sound",
-    0x156000: "start-up logo",
+    LOGO: "start-up logo",
 }
 
 
@@ -83,6 +83,8 @@ def report(data: bytes, announced: list, different: list) -> None:
         count = used_bytes(data[s * SECTOR:(s + 1) * SECTOR])
         if count and not announced[s] & OURS:
             note = KNOWN.get(s * SECTOR, "unknown")
+            if s * SECTOR == LOGO and not data.startswith(LOGO_MARK, LOGO):
+                note = "unknown"
             print(f"  {s * SECTOR:#08x}  {count:>4} used bytes  {note}")
 
 
@@ -101,11 +103,11 @@ def main() -> int:
         with serial.Serial(args.port, 38400, timeout=0.05) as port:
             radio = Survey(port)
             print(f"Radio: {radio.connect()}")
-            count = radio.ask(SIZES)[0]
+            count, _, layout = radio.sizes()
             if radio.request(0, BLOCK) == (4, b""):
                 raise RadioError("this firmware only reads the factory data: flash the current build first")
             announced = survey_flash(radio, count)
-            show_flash(announced)
+            show_flash(announced, layout)
             print(f"\nCopying {kb(count * SECTOR)}: about a quarter of an hour. The screen may go dark.")
             data = read_flash(radio, count * SECTOR)
             different = compare(radio, data, announced)

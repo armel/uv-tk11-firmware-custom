@@ -28,18 +28,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tk11/flash"))
 import code_key
-from backup_factory import ATTEMPTS, Radio, RadioError, serial
+from backup_factory import ATTEMPTS, RadioError, serial
+from memory_map import Survey
 from flash import FlashError, Progress, built, find_port, load, say
 
 # Same values as in App/driver/flash_layout.h and mb_flash.h
 STATE_BASE = 0x0B3000
 SECTOR = 0x1000
-SLOTS_BASE = 0x0D3000
-SLOT_SIZE = 0x1D000
+SLOTS_BASE = 0x0C9000
+SLOT_SIZE = 0x30000
 IMAGE_OFFSET = 0x1000
-IMAGE_SIZE = 0x1C000
-NAMES = "M1234"
-SLOT_MAGIC, STATE_MAGIC = b"FMB1", b"FMP4"
+IMAGE_SIZE = 0x2F000
+NAMES = "M12"
+SLOT_MAGIC, STATE_MAGIC = b"FMB1", b"FMP5"
 
 HEADER = struct.Struct("<4sHHII16s16s16x")
 STATE = struct.Struct("<4s3I4B2HI")
@@ -57,7 +58,7 @@ def text(data: bytes) -> str:
     return data.split(b"\0")[0].decode("ascii", "replace")
 
 
-class Slots(Radio):
+class Slots(Survey):
     def order(self, command: int, data: bytes, number: int, seconds: float) -> int | None:
         """Sends one command, returns the status of its answer, or None without any."""
         self.send(command, data)
@@ -77,10 +78,10 @@ class Slots(Radio):
             if status == SESSION_LOST:
                 self.connect()
         if status == PROTECTED:
-            raise RadioError(f"cannot {what}: this place holds data that is not ours, and nothing was erased."
-                             + ("\n   On a radio that still has it, this is the logo of the original firmware. To save it "
-                                "and free its place:\n   tk11/flash/.venv/bin/python tk11/tools/free_sector.py "
-                                "-p PORT 156000" if number == 4 else ""))
+            raise RadioError(f"cannot {what}: this place holds data that is not ours, and nothing was erased.\n"
+                             "   It is the logo of the original firmware, in slot 2, or what an earlier flash layout left.\n"
+                             "   To save it and free its place, on this radio:\n"
+                             "   tk11/flash/.venv/bin/python tk11/tools/free_sector.py -p PORT --all")
         raise RadioError(f"cannot {what}: {STATUS.get(status, 'no reliable answer, check the cable')}")
 
     def header(self, slot: int) -> tuple:
@@ -105,7 +106,7 @@ class Slots(Radio):
         previous = None
         for _ in range(ATTEMPTS):
             self.send(0x0726, bytes([slot]))
-            for answer in self.receive(0x0727, 5.0):
+            for answer in self.receive(0x0727, 8.0):
                 if len(answer) == 6 and answer[4] == slot:
                     if answer == previous:
                         return answer[5], struct.unpack_from("<I", answer)[0]
@@ -172,6 +173,8 @@ class Slots(Radio):
             raise RadioError(f"the slot is not what was sent ({STATUS.get(status, status)}). It was emptied: start again")
 
     def empty(self, slot: int) -> None:
+        if self.state()[0] == slot:
+            raise RadioError("cannot empty the running slot. Start another slot first")
         self.insist(f"empty slot {NAMES[slot]}", 0x0722, lambda: struct.pack("<BxI", slot, self.session), slot, 30.0)
 
     def reset_config(self, bank: int) -> None:
@@ -206,10 +209,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Slots and configs of a TK11. Without any option, shows them.")
     parser.add_argument("-p", "--port", help="serial port of the cable (default: the only one there is)")
     what = parser.add_mutually_exclusive_group()
-    what.add_argument("--install", nargs=2, metavar=("SLOT", "FILE"), help="put this firmware in a slot, 1 to 4")
-    what.add_argument("--empty", metavar="SLOT", choices=list("1234"), help="empty a slot, 1 to 4")
-    what.add_argument("--reset-config", metavar="CONFIG", choices=list("1234"),
-                      help="erase the channels and settings of a config, 1 to 4")
+    what.add_argument("--install", nargs=2, metavar=("SLOT", "FILE"), help="put this firmware in a slot, 1 or 2")
+    what.add_argument("--empty", metavar="SLOT", choices=list("12"), help="empty a slot, 1 or 2")
+    what.add_argument("--reset-config", metavar="CONFIG", choices=list("12"),
+                      help="erase the channels and settings of a config, 1 or 2")
     parser.add_argument("--name", help="with --install: name shown by the radio, 12 characters")
     parser.add_argument("--firmware-version", metavar="VERSION", help="with --install: version shown by the radio")
     parser.add_argument("--one-way", action="store_true", help="with --install: accept a firmware without multiboot")
@@ -218,8 +221,8 @@ def main() -> int:
     try:
         slot = image = None
         if args.install:
-            if args.install[0] not in list("1234"):
-                raise FlashError("Choose slot 1, 2, 3 or 4. The radio takes care of slot M by itself.")
+            if args.install[0] not in list("12"):
+                raise FlashError("Choose slot 1 or 2. The radio takes care of slot M by itself.")
             slot, path = int(args.install[0]), Path(args.install[1])
             image = open_image(path, args.one_way)
             name, version = described(path, image)
@@ -230,6 +233,7 @@ def main() -> int:
         with serial.Serial(args.port or find_port(), 38400, timeout=0.05) as port:
             radio = Slots(port)
             say(f"📻 {radio.connect()}, on {port.port}")
+            radio.check_layout()
             if args.reset_config and radio.state()[1] == int(args.reset_config):
                 raise RadioError(f"config {args.reset_config} is in use: choose another one on the radio first "
                                  "(menu SetCfg), or reset it there")

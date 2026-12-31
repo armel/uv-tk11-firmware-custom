@@ -84,6 +84,8 @@ static inline void FW_ASSETS_Read(const void *src, void *dst, uint32_t len)
 
 static inline void FW_ASSETS_ReadStr(char *dst, const char *src, uint32_t size)
 {
+    if (!size)
+        return;
     memcpy(dst, src, size);
     dst[size - 1u] = '\0';
 }

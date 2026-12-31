@@ -111,22 +111,9 @@ static const uint8_t BITMAP_QR_GitHub_Wiki_Compressed[137] FW_ASSET = {
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_MEM
-// Linker symbols (provided by the linker script)
-extern uint8_t _sdata;          // Start of .data in RAM
-extern uint8_t _edata;          // End of .data in RAM
-extern uint8_t _sbss;           // Start of zero-initialized RAM
-extern uint8_t _ebss;           // End of .bss in RAM
-
-// _eflash_used is defined by the linker at the end of the final section with a
-// FLASH load image. This is currently .mb_ramfunc (empty without the overlay),
-// after the load image for .data. The .noncacheable section is NOLOAD RAM. It
-// therefore gives the exact byte count that the linker reports as FLASH used.
+// The linker places the overlay and stack before .data and .bss.
+extern uint8_t _ebss;
 extern uint8_t _eflash_used;
-
-// Absolute symbols: their *address* IS the numeric size value (ARM/CMSIS convention).
-// RAM = .data + gap + .bss + heap_reserve + stack_reserve
-extern uint8_t _Min_Heap_Size;
-extern uint8_t _Min_Stack_Size;
 
 // Region sizes (must match your linker MEMORY regions)
 #define RAM_SIZE_BYTES     (32u * 1024u)
@@ -142,17 +129,7 @@ static inline uint32_t span(const void* a, const void* b)
 
 static void build_usage(uint32_t* ram_used, uint32_t* flash_used)
 {
-    // RAM: span from start of .data to end of .bss covers .data + alignment gap + .bss.
-    // Then add heap and stack reservations (absolute linker symbols: address = size).
-    // Proof: (0x20002A60 - 0x20000000) + 0x200 + 0x400 = 10848 + 512 + 1024 = 12384 B ✓
-    const uint32_t heap_size  = (uint32_t)(uintptr_t)&_Min_Heap_Size;
-    const uint32_t stack_size = (uint32_t)(uintptr_t)&_Min_Stack_Size;
-    *ram_used = span(&_sdata, &_ebss) + heap_size + stack_size;
-
-    // FLASH: _eflash_used follows the final FLASH load image (.mb_ramfunc,
-    // after the .data load image; .noncacheable is NOLOAD RAM).
-    // Note: _etext is NOT usable here because this linker script places .rodata
-    // sections AFTER _etext, making it an unreliable end-of-flash marker.
+    *ram_used = span((void*)0x20000000u, &_ebss);
     *flash_used = span((void*)FLASH_BASE, &_eflash_used);
 }
 

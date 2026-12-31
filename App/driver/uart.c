@@ -30,6 +30,25 @@ static bool UART_IsLogEnabled;
 uint8_t UART_DMA_Buffer[256];
 static volatile uint8_t UART_RxIndex;   // wraps naturally at 256
 static bool UART_IsReady;
+static volatile uint8_t rxWindow, pttHold;
+static volatile bool pttBurst;
+
+void UART_PttTick10ms(void)
+{
+    // Same interrupt priority as UART_RxDrain.
+    if (rxWindow)
+        rxWindow--;
+    if (pttHold)
+        pttHold--;
+}
+
+bool UART_PttBusy(void)
+{
+    // An overlay may not poll the keys for longer than the quiet time.
+    const bool burst = pttBurst;
+    pttBurst = false;
+    return burst || pttHold != 0;
+}
 
 void UART_Init(void)
 {
@@ -64,6 +83,13 @@ void UART_RxDrain(void)
     // A zero timeout returns at once when the FIFO is empty
     while (BuartRecv(&data, 1, 0) == 1)
     {
+        // A key edge alone can look like a break. Look for a burst
+        // containing data, even if the command parser rejects the frame.
+        if (pttHold || (rxWindow && (data || UART_DMA_Buffer[(uint8_t)(UART_RxIndex - 1u)]))) {
+            pttHold = 20;   // 200 ms
+            pttBurst = true;
+        }
+        rxWindow = 4;
         UART_DMA_Buffer[UART_RxIndex] = data;
         __COMPILER_BARRIER();
         UART_RxIndex++;

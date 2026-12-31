@@ -18,10 +18,12 @@
 #include <string.h>
 
 #include "driver/ap8048.h"
+#include "driver/backlight.h"
 #include "driver/crc.h"
 #include "driver/mb_flash.h"
 #include "driver/py25q16.h"
 #include "misc.h"
+#include "ui/multiboot.h"
 
 #define SECTOR_SIZE     LAYOUT_SECTOR_SIZE
 #define PAGE_SIZE       0x100u
@@ -199,16 +201,13 @@ MB_RAM static uint32_t mb_ram_sum(mb_job_t *job, uint32_t offset)
     return sum ? sum : 1u;
 }
 
+/* Not a sector that is blank already: most of the room after a program is, and an erase
+ * takes a moment. */
 MB_RAM static bool mb_ram_erase(mb_job_t *job, uint32_t offset)
 {
-    for (uint32_t attempt = 0; attempt < ATTEMPTS; attempt++)
+    for (uint32_t attempt = 0; ; attempt++)
     {
         bool blank = true;
-
-        // The bootloader has lifted the protection of the flash: only a precaution
-        if (attempt)
-            ROM_IOCTL(&job->info, IOCTL_FLASH_UNPROTECT, job->unprotect, 3u);
-        ROM_ERASE(&job->info, MB_INT_APP_BASE + offset, SECTOR_SIZE);
 
         for (uint32_t page = 0; page < SECTOR_SIZE && blank; page += PAGE_SIZE)
         {
@@ -221,9 +220,14 @@ MB_RAM static bool mb_ram_erase(mb_job_t *job, uint32_t offset)
 
         if (blank)
             return true;
-    }
+        if (attempt == ATTEMPTS)
+            return false;
 
-    return false;
+        // The bootloader has lifted the protection of the flash: only a precaution
+        if (attempt)
+            ROM_IOCTL(&job->info, IOCTL_FLASH_UNPROTECT, job->unprotect, 3u);
+        ROM_ERASE(&job->info, MB_INT_APP_BASE + offset, SECTOR_SIZE);
+    }
 }
 
 /* Writes job->page, and reads it back. */
@@ -531,7 +535,8 @@ bool MB_OwnsAddress(uint32_t address)
 
 /* To be called before anything is written to a zone: records that it is ours, if it is blank.
  * Without the state, lost for some reason, recognizes a slot by its header and a config
- * by the version that Fusion writes in it. */
+ * by the version that Fusion writes in it. Config M has this version too: a zone where it
+ * is, because its own place was not free, is refused. */
 static uint8_t mb_claim(uint16_t zone, uint32_t base, uint32_t size)
 {
     mb_state_t             st;
@@ -540,6 +545,8 @@ static uint8_t mb_claim(uint16_t zone, uint32_t base, uint32_t size)
 
     if (status != MB_MARK_VALID)
         return status == MB_MARK_IO ? MB_ERR_SPI : MB_ERR_PROTECTED;
+    if (!PY25Q16_ZoneIsFree(base, size))
+        return MB_ERR_PROTECTED;
     if (st.zones & zone)
         return MB_OK;
 
@@ -634,19 +641,33 @@ uint8_t MB_ValidateSlot(uint8_t slot, mb_slot_header_t *out_header, uint32_t *ou
 
 uint8_t MB_SlotErase(uint8_t slot)
 {
-    if (slot >= MB_SLOT_COUNT || slot == MB_SLOT_BACKUP)
+    if (slot >= MB_SLOT_COUNT || slot == MB_SLOT_BACKUP || slot == MB_GetRunningSlot())
         return MB_ERR_SLOT;
 
     const uint8_t err = mb_claim_slot(slot);
     if (err != MB_OK)
         return err;
 
-    return PY25Q16_ZoneErase(LAYOUT_SLOT_BASE(slot), LAYOUT_SLOT_SIZE) ? MB_OK : MB_ERR_SPI;
+    if (PY25Q16_ZoneIsBlank(LAYOUT_SLOT_BASE(slot), LAYOUT_SLOT_SIZE))
+        return MB_OK;
+
+    /* Full brightness meanwhile, or the screen blinks at each sector: nothing dims the light
+     * while the flash is erased. A light that is off stays off. */
+    const uint8_t light = BACKLIGHT_GetBrightness();
+    if (light)
+    {
+        BACKLIGHT_SetBrightness(10);
+        BACKLIGHT_UpdateTickless();
+    }
+    const bool erased = PY25Q16_ZoneErase(LAYOUT_SLOT_BASE(slot), LAYOUT_SLOT_SIZE);
+    BACKLIGHT_SetBrightness(light);
+
+    return erased ? MB_OK : MB_ERR_SPI;
 }
 
 uint8_t MB_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_t len)
 {
-    if (slot >= MB_SLOT_COUNT || slot == MB_SLOT_BACKUP)
+    if (slot >= MB_SLOT_COUNT || slot == MB_SLOT_BACKUP || slot == MB_GetRunningSlot())
         return MB_ERR_SLOT;
     if (offset > LAYOUT_SLOT_SIZE || len > LAYOUT_SLOT_SIZE - offset)
         return MB_ERR_SIZE;
@@ -739,7 +760,8 @@ uint8_t MB_SetActiveBank(uint8_t bank)
 
 /* The last sector of a config, with the settings, holds the version that tells whether it was
  * ever used, see SETTINGS_IsBlank(). Its sector is erased first, and the version is written
- * last: a config is whole, or blank. */
+ * last: a config is whole, or blank. The version may also be in the log of this sector, that
+ * only counts with its header: this one is written just before. */
 #define SECTOR_SETTINGS     (PY25Q16_BANK_SECTORS - 1u)
 #define VERSION_OFFSET      (VERSION_ADDRESS % SECTOR_SIZE)
 #define VERSION_SIZE        16u
@@ -765,6 +787,7 @@ uint8_t MB_BankCopy(uint8_t src, uint8_t dst, mb_progress_fn progress)
 {
     uint32_t page[PAGE_WORDS];
     uint8_t  version[VERSION_SIZE];
+    uint8_t  header[PY25Q16_LOG_HEADER];
 
     if (src >= MB_BANK_COUNT || dst >= MB_BANK_COUNT || src == dst)
         return MB_ERR_SLOT;
@@ -793,12 +816,20 @@ uint8_t MB_BankCopy(uint8_t src, uint8_t dst, mb_progress_fn progress)
                 memcpy(version, (uint8_t *)page + VERSION_OFFSET % PAGE_SIZE, VERSION_SIZE);
                 memset((uint8_t *)page + VERSION_OFFSET % PAGE_SIZE, 0xFF, VERSION_SIZE);
             }
+            if (i == SECTOR_SETTINGS && offset == PY25Q16_LOG_OFFSET)
+            {
+                memcpy(header, page, sizeof(header));
+                memset(page, 0xFF, sizeof(header));
+            }
             if (!PY25Q16_ZoneWrite(to + offset, page, PAGE_SIZE))
                 return MB_ERR_SPI;
         }
     }
 
-    if (!PY25Q16_ZoneWrite(PY25Q16_BankSector(dst, SECTOR_SETTINGS) + VERSION_OFFSET, version, VERSION_SIZE))
+    const uint32_t settings = PY25Q16_BankSector(dst, SECTOR_SETTINGS);
+
+    if (!PY25Q16_ZoneWrite(settings + PY25Q16_LOG_OFFSET, header, sizeof(header)) ||
+        !PY25Q16_ZoneWrite(settings + VERSION_OFFSET, version, VERSION_SIZE))
         return MB_ERR_SPI;
     if (progress)
         progress(PY25Q16_BANK_SECTORS, PY25Q16_BANK_SECTORS);

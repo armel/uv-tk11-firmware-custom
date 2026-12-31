@@ -10,7 +10,7 @@ its Apps menu (F, then 7), outside any app.
     tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX --remove Snake
 
 Without any app, lists what is installed. An app of the same name is replaced, and keeps
-its settings and its place in the menu. Only the pages of the apps are written, 0x19B000 to
+its settings and its place in the menu. Only the pages of the apps are written, 0x17A000 to
 0x1FAFFF: never a page that holds settings of Fusion, nor data that is not ours.
 """
 
@@ -24,8 +24,9 @@ from backup_factory import ATTEMPTS, WRONG_SESSION, RadioError, serial
 from memory_map import OURS, SECTOR, SECTORS_PER_ANSWER, Survey, progress
 
 # Same values as in App/apps/app_overlay.h
-APP_POOL_BASE = 0x19B000
-APP_POOL_PAGES = 96
+APP_POOL_BASE = 0x17A000
+APP_POOL_PAGES = 129
+APP_SLOT_COUNT = 96         # the header of an app is in one of the first pages
 APP_CODE_OFFSET = 0x1000
 APP_MAP_OFFSET = 0x64
 APP_MAP_MAX = 64
@@ -171,6 +172,18 @@ class Installer(Survey):
                     return data[1], data[8:]
         return None
 
+    def glance(self, slot: int, offset: int, size: int) -> bytes:
+        """One answer, not checked: for what has a checksum of its own."""
+        for _ in range(ATTEMPTS):
+            answer = self.look(slot, offset, size)
+            if answer and answer[0] == 0:
+                return answer[1]
+            if answer and answer[0] == WRONG_SESSION:
+                self.connect()
+            elif answer:
+                return b""          # a page out of the map: the radio refuses to read it
+        raise RadioError(f"cannot read page {slot}: check the cable")
+
     def content(self, slot: int, offset: int, size: int) -> bytes:
         """Two identical answers in a row."""
         previous = None
@@ -212,13 +225,15 @@ class Installer(Survey):
         while len(counts) < APP_POOL_PAGES:
             progress(f"Reading the pages: {len(counts) * 100 // APP_POOL_PAGES} %")
             counts += self.ask(APP_POOL_BASE + len(counts) * SECTOR)[:SECTORS_PER_ANSWER]
-        counts = counts[:APP_POOL_PAGES]
+        counts = self.counts = counts[:APP_POOL_PAGES]
         used = [page for page, count in enumerate(counts) if count and not count & OURS]
         self.settings = {page for page, count in enumerate(counts) if count & OURS}
         self.first = used[0] if used else 0
 
         self.apps, self.maps, blank_headers = {}, {}, []
         for number, page in enumerate(used):
+            if page >= APP_SLOT_COUNT:
+                break
             progress(f"Reading the apps: {number * 100 // len(used)} %")
             start = self.content(page, 0, BLOCK)
             app = App(start[:HEADER.size])
@@ -238,6 +253,46 @@ class Installer(Survey):
         self.unknown = set(used) - set(self.apps) - parts - self.unfinished - leftovers
         self.free = set(range(APP_POOL_PAGES)) - self.settings - self.unknown - set(self.apps) - parts
 
+    def intact(self, slot: int) -> bool:
+        """Whole, as the radio checks it when it starts the app: 0x0736 only looks at the header. After
+        another flash layout no app is, since their maps give the pages by number."""
+        app, pages = self.apps[slot], self.maps[slot]
+        code = sectors(app.code_size)
+        if pages is None or len(pages) != app.pages() or any(self.counts[page] == 0 for page in pages[:code]):
+            return False
+        first = min(app.asset_size, APP_ASSET_MAX)
+        parts = ((app.code_crc, 0xFFFFFFFF, ((APP_CODE_OFFSET, app.code_size),)),
+                 (app.asset_crc, 0xFFFF, ((APP_ASSET_OFFSET, first), (APP_CODE_OFFSET + code * SECTOR, app.asset_size - first))))
+        return all(self.sums_to(slot, crc, mask, [(start + offset, min(BLOCK, size - offset)) for start, size in spans
+                                            for offset in range(0, size, BLOCK)]) for crc, mask, spans in parts)
+
+    def check_whole(self, name: str) -> None:
+        """To be called before the app of this name, if there is one, is removed or replaced: the radio erases the
+        pages its map lists. The map of an app from an earlier flash layout is valid, but these pages are other ones
+        now. Such a layout always leaves pages that no app lists: without any, nothing needs to be read."""
+        slot = self.find(name)
+        if slot is None or self.maps[slot] is None or not self.unknown:
+            return
+        progress(f"Checking {self.apps[slot].name}")
+        whole = self.intact(slot)
+        progress("")
+        if not whole:
+            raise RadioError(f"{self.apps[slot].name}, in this radio, is not whole, or comes from an earlier flash layout: the pages\n"
+                             "it lists may hold something else. Nothing was changed. Clear what is in the way, then install the apps again:\n"
+                             "  tk11/flash/.venv/bin/python tk11/tools/free_sector.py -p PORT --all")
+
+    def sums_to(self, slot: int, crc: int, mask: int, blocks: list) -> bool:
+        """The right checksum cannot come by accident; a wrong one is only believed twice."""
+        previous = None
+        for _ in range(ATTEMPTS):
+            data = b"".join(self.glance(slot, offset, size) for offset, size in blocks)
+            if zlib.crc32(data) & mask == crc:
+                return True
+            if data == previous:
+                return False
+            previous = data
+        raise RadioError("cannot read the apps reliably: check the cable")
+
     def map_of(self, slot: int) -> list | None:
         raw = self.content(slot, APP_MAP_OFFSET, BLOCK) + self.content(slot, APP_MAP_OFFSET + BLOCK, 4)
         checksum, count = struct.unpack_from("<HB", raw)
@@ -253,7 +308,7 @@ class Installer(Survey):
         old = self.apps.get(slot)
         free = self.free | ({slot, *(self.maps[slot] or [])} if old else set())
         if slot is None:
-            slot = min(free, default=None)
+            slot = min((page for page in free if page < APP_SLOT_COUNT), default=None)
         # The header on the first free page, the rest on the last ones: the settings of
         # Fusion, when they have to move, take the first ones
         pages = sorted(free - {slot}, reverse=True)[:app.pages()]
@@ -298,7 +353,8 @@ class Installer(Survey):
         progress("")
         print(f"{'Updated' if old else 'Installed'}: {title}, {4 * (1 + len(pages))} KB")
         if app.name in DEAF:
-            print("  It listens to the received audio, which this firmware cannot give it on a TK11: it will find nothing.")
+            print("  Warning: this app receives constant samples (2048) on the TK11. "
+                  "It can open, but live RX audio and decoding are unavailable.")
         elif app.name == "POCSAG RX":
             print("  Requires TK11 firmware with the experimental POCSAG adapter. 1200 baud only.")
         self.free = free - {slot, *pages}
@@ -328,6 +384,9 @@ class Installer(Survey):
             print(f"{len(self.settings)} pages hold settings of Fusion: left alone")
         if self.unknown:
             print(f"{len(self.unknown)} pages hold data that is not ours: left alone")
+            print("If this radio had a firmware with an earlier flash layout, the apps installed then do not run any more.\n"
+                  "To clear them, and these pages, then install the apps again:\n"
+                  "  tk11/flash/.venv/bin/python tk11/tools/free_sector.py -p PORT --all")
 
 
 def main() -> int:
@@ -344,7 +403,10 @@ def main() -> int:
         with serial.Serial(args.port, 38400, timeout=0.05) as port:
             radio = Installer(port)
             print(f"Radio: {radio.connect()}")
+            radio.check_layout()
             radio.survey()
+            for name in args.apps if args.remove else [file.name for file in files]:
+                radio.check_whole(name)
             for name in args.apps if args.remove else ():
                 radio.remove(name)
             for file in files:

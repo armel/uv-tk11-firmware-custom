@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 """Frees one of the two isolated sectors that the original firmware of a TK11 left in
-the middle of free room, after saving it, or puts it back.
+the middle of free room, after saving it, or puts it back. Or clears, with --all, what is
+in the way in the zones of Fusion.
 
 The radio must run this port of Fusion, switched on normally: not in bootloader
-mode. This is the only tool that writes to the flash. The radio itself refuses any
-other sector than these two:
+mode, nor in an app. The two sectors:
 
-    0x156000    start-up logo of the original firmware
+    0x156000    start-up logo of the original firmware, in slot 2
     0x0A2000    77 bytes of unknown use
 
     tk11/flash/.venv/bin/python tk11/tools/free_sector.py -p /dev/cu.usbserial-XXXX 0x156000
     tk11/flash/.venv/bin/python tk11/tools/free_sector.py -p /dev/cu.usbserial-XXXX 0x156000 \\
         --restore tk11/archive/dumps/tk11-sector-156000-<date>.bin
+    tk11/flash/.venv/bin/python tk11/tools/free_sector.py -p /dev/cu.usbserial-XXXX --all
+
+--all is for a radio that had a firmware with another flash layout: its slots, configs and
+apps are where those of today go. It lists what it found, asks, saves it, then erases it.
+What this firmware uses stays: its settings, the slots and configs in use, and the apps that
+are whole. The logo of the original firmware goes too, if it is still there: the list names it,
+and it is always saved apart, for --restore. The radio itself refuses to erase anything else than the zones of Fusion:
+never its settings, nor the data of the original firmware.
 """
 
 import argparse
@@ -21,10 +29,11 @@ import re
 import struct
 import sys
 
-from backup_factory import (ATTEMPTS, DUMPS, WRONG_SESSION, Radio, RadioError, new_copy,
-                            save_copy, serial)
+from backup_factory import ATTEMPTS, DUMPS, WRONG_SESSION, RadioError, new_copy, save_copy, serial
+from dump_flash import read_block
+from install_app import APP_POOL_BASE, Installer
+from memory_map import AREAS, LOGO, LOGO_MARK, OURS, SECTOR, SECTORS_PER_ANSWER, Frozen, Survey, kb, progress, survey_flash
 
-SECTOR = 0x1000
 READ_BLOCK = 256
 WRITE_BLOCK = 128
 BLANK = b"\xff" * SECTOR
@@ -35,11 +44,15 @@ PROTECTED = 10
 
 SECTORS = {
     0x0A2000: "77 bytes of unknown use",
-    0x156000: "start-up logo of the original firmware",
+    LOGO: "start-up logo of the original firmware",
 }
 
+# What --all clears. Not the log of APRS nor the journal of the apps: the firmware starts
+# them again by itself when what they hold makes no sense.
+ZONES = [area for area in AREAS if area[2].startswith(("reserved", "free", "slots", "configs", "overlay apps"))]
 
-class Editor(Radio):
+
+class Editor(Survey):
     def order(self, command: int, address: int, data: bytes = b"", session: int | None = None):
         """Sends one order. Returns its status, or None without any answer."""
         session = self.session if session is None else session
@@ -75,7 +88,7 @@ class Editor(Radio):
                          f"({'no answer' if status is None else f'status {status}'})")
 
     def read_sector(self, address: int) -> bytes:
-        return b"".join(self.read(a, READ_BLOCK) for a in range(address, address + SECTOR, READ_BLOCK))
+        return b"".join(read_block(self, a) for a in range(address, address + SECTOR, READ_BLOCK))
 
 
 def keep_copy(address: int, data: bytes) -> str:
@@ -92,9 +105,9 @@ def keep_copy(address: int, data: bytes) -> str:
     return path
 
 
-def confirmed(address: int, action: str) -> bool:
+def confirmed(word: str, action: str) -> bool:
     try:
-        return input(f"Type {address:06x} to {action}: ").strip().lower() == f"{address:06x}"
+        return input(f"Type {word} to {action}: ").strip().lower() == word
     except (EOFError, KeyboardInterrupt):
         print()
         return False
@@ -120,7 +133,7 @@ def replace(radio: Editor, address: int, wanted: bytes, action: str, done: str) 
         return 0
     if current != BLANK:
         print(f"Saved, and checked: {keep_copy(address, current)}")
-    if not confirmed(address, action):
+    if not confirmed(f"{address:06x}", action):
         print("Nothing changed")
         return 1
 
@@ -139,30 +152,125 @@ def replace(radio: Editor, address: int, wanted: bytes, action: str, done: str) 
     return 0
 
 
+def leftovers(radio: Editor) -> list:
+    """The sectors of these zones that hold something this firmware does not use."""
+    announced = survey_flash(radio, radio.sizes()[0])
+    pool = Installer(radio.port)
+    pool.session = radio.session
+    pool.survey()
+    good = []
+    for number, slot in enumerate(pool.apps):
+        progress(f"Checking the apps: {number * 100 // len(pool.apps)} %")
+        if pool.intact(slot):
+            good.append(slot)
+    progress("")
+    kept = {APP_POOL_BASE // SECTOR + page for slot in good for page in (slot, *pool.maps[slot])}
+    if good:
+        print(f"Kept: {len(good)} app{'s' * (len(good) != 1)} that {'is' if len(good) == 1 else 'are'} whole")
+    return [sector for start, end, _ in ZONES for sector in range(start // SECTOR, end // SECTOR)
+            if announced[sector] and not announced[sector] & OURS and sector not in kept]
+
+
+def save_all(radio: Editor, sectors: list) -> str:
+    """One file, as a full dump has it from the first of these sectors to the last one. Those that stay in
+    the radio are blank in it."""
+    first, copy = sectors[0], bytearray(b"\xff" * SECTOR * (sectors[-1] + 1 - sectors[0]))
+    for number, sector in enumerate(sectors):
+        progress(f"Saving: {number * 100 // len(sectors)} %")
+        copy[(sector - first) * SECTOR:(sector - first + 1) * SECTOR] = radio.read_sector(sector * SECTOR)
+    progress("")
+    path = new_copy(f"tk11-leftovers-{first * SECTOR:06x}-%Y%m%d-%H%M%S.bin")
+    save_copy(path, copy)
+    with open(path, "rb") as file:
+        if file.read() != copy:
+            raise RadioError(f"{path} was not saved correctly, nothing erased")
+    return path
+
+
+def clear_all(radio: Editor, save: bool) -> int:
+    radio.check_layout()
+    sectors = leftovers(radio)
+    if not sectors:
+        print("Nothing is in the way: nothing to do")
+        return 0
+
+    # An earlier build may have written a slot over it: only its content tells
+    logo = radio.read_sector(LOGO) if LOGO // SECTOR in sectors else b""
+    if not logo.startswith(LOGO_MARK):
+        logo = b""
+    others = len(sectors) - bool(logo)
+
+    print("In the way, and not in use by this firmware:")
+    for start, end, name in ZONES:
+        if count := sum(start <= sector * SECTOR < end for sector in sectors):
+            print(f"  {start:#08x}-{end - 1:#08x}  {kb(count * SECTOR):>7}  {name}")
+    if logo:
+        print(f"⚠️  {'This includes' if others else 'This is'} the {SECTORS[LOGO].upper()}, at {LOGO:#08x}: slot 2 needs its place.\n"
+              "   It did not come from Fusion. It is saved in a file of its own, to put it back with --restore.")
+    if others:
+        print("What an earlier build put there cannot be used by this one: after this, install the slots and apps again.")
+        if save:
+            print(f"All is saved first, in about {len(sectors) * 2.5 / 60 + 0.5:.0f} min.")
+        else:
+            print(f"It will NOT be saved{', except the logo' * bool(logo)}: only with a full copy at hand, see dump_flash.py.")
+    if not confirmed("all", f"{'save then ' * (save or not others)}erase these {kb(len(sectors) * SECTOR)}"
+                            + ", original logo included" * bool(logo)):
+        print("Nothing changed")
+        return 1
+
+    if logo:
+        print(f"Original logo saved, and checked: {keep_copy(LOGO, logo)}")
+    if save and others:
+        print(f"Saved, and checked: {save_all(radio, sectors)}")
+    try:
+        for number, sector in enumerate(sectors):
+            progress(f"Erasing: {number * 100 // len(sectors)} %")
+            radio.insist(ERASE, sector * SECTOR)
+        for first in sorted({sector - sector % SECTORS_PER_ANSWER for sector in sectors}):
+            progress(f"Checking {first * SECTOR:#08x}")
+            values = radio.ask(first * SECTOR)
+            if bad := [first + n for n, value in enumerate(values) if value and first + n in sectors]:
+                raise RadioError(f"{bad[0] * SECTOR:#08x} is not blank")
+        progress("")
+    except (KeyboardInterrupt, RadioError, OSError) as error:
+        raise RadioError(f"{str(error) or 'interrupted'}. Not finished: run the same command again") from None
+    print("Cleared. Switch the radio off, then on: it makes its copy of the program in slot M.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Saves then erases an isolated sector of a TK11, or puts it back.")
     parser.add_argument("-p", "--port", required=True, help="serial port of the cable")
-    parser.add_argument("address", type=lambda text: int(text, 16),
+    parser.add_argument("address", type=lambda text: int(text, 16), nargs="?",
                         help="sector: " + " or ".join(f"{a:#08x}" for a in SECTORS))
     parser.add_argument("--restore", metavar="FILE", help="write this copy back instead of erasing")
+    parser.add_argument("--all", action="store_true",
+                        help="clear all that is in the way in the zones of Fusion, after another flash layout")
+    parser.add_argument("--no-copy", action="store_true", help="with --all: do not save it first, except the logo of the original firmware")
     args = parser.parse_args()
     address = args.address
+    if args.all == (address is not None) or (args.all and args.restore) or (args.no_copy and not args.all):
+        parser.error("give either a sector, with or without --restore, or --all, with or without --no-copy")
 
     try:
-        if address not in SECTORS:
+        if not args.all and address not in SECTORS:
             raise RadioError(f"{address:#08x} is not one of the sectors that can be freed: "
                              + ", ".join(f"{a:#08x}" for a in SECTORS))
         wanted = load(args.restore, address) if args.restore else BLANK
         with serial.Serial(args.port, 38400, timeout=0.05) as port:
             radio = Editor(port)
             print(f"Radio: {radio.connect()}")
-            radio.check_known(address)
+            radio.check_known(address or 0)
+            if args.all:
+                return clear_all(radio, not args.no_copy)
             if args.restore:
                 return replace(radio, address, wanted, f"write {args.restore} there",
                                "Restored: the sector holds the same bytes as the file")
             return replace(radio, address, wanted, "erase it", "Freed: the sector only holds 0xFF")
     except KeyboardInterrupt:
         print("\nfree_sector: interrupted, nothing changed", file=sys.stderr)
+    except Frozen:
+        print("\nfree_sector: the radio stopped answering: is it still on?", file=sys.stderr)
     except (RadioError, OSError) as error:
         print(f"\nfree_sector: {error}", file=sys.stderr)
     return 1

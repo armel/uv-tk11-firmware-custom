@@ -7,7 +7,14 @@
 void POCSAG_Open(void);
 void POCSAG_Close(void);
 void POCSAG_KeyPoll(void);
-uint16_t POCSAG_Sample(uint32_t cycles);
+uint32_t POCSAG_Clock(uint32_t cycles);
+uint16_t POCSAG_Sample(void);
 int16_t POCSAG_RSSI(void);
+
+#ifdef TK11_POCSAG_PROBE
+#include <stdbool.h>
+void POCSAG_ProbeKey(bool pressed);
+void POCSAG_ProbeLine(char *line);
+#endif
 
 #endif

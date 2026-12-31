@@ -34,6 +34,7 @@ static void touched(uint32_t a, uint32_t n) { if (a < low) low = a; if (a + n > 
 static int noise; static int pty = -1;
 uint8_t UART_DMA_Buffer[256]; static uint8_t rx;
 uint8_t UART_RxWriteIndex(void) { return rx; }
+void BACKLIGHT_FlashBegin(bool programPage) { (void)programPage; } void BACKLIGHT_FlashEnd(void) {}
 void SpiFlashInfoInit(void) {}
 int32_t SpiFlashGetInfo(SPI_FLASH_INFO *i) { i->Capacity = sizeof flash; return 0; }
 static void rom_scratch(void);
@@ -41,7 +42,7 @@ int32_t SpiFlashRead(uint32_t a, uint8_t *p, uint32_t n) {
     reads++; if (a < 0x90000 || a + n > 0xA1000) outside++; if ((uintptr_t)p & 3) unaligned++;
     rom_scratch(); memcpy(p, flash + a, n);
     if (getenv("LIE") && n == 64 && a / 4096 == 0x150) memset(p, 0xFF, n);   /* the radio's own count misses it */
-    if (getenv("CHANGE") && n == 256 && a == strtoul(getenv("CHANGE"), 0, 16)) flash[0x16E010] = 0x12; /* settings saved during the copy */
+    if (getenv("CHANGE") && n == 256 && a == strtoul(getenv("CHANGE"), 0, 16)) flash[0x163010] = 0x12; /* settings saved during the copy */
     return 0; }
 int32_t SpiFlashWrite(uint32_t a, uint8_t *p, uint32_t n) { writes++; touched(a, n); for (uint32_t i = 0; i < n; i++) flash[a+i] &= p[i]; if (is("WRITE", "weak")) flash[a] |= 1; return 0; }
 int32_t SpiFlashErase(uint32_t a, uint32_t n) { if (is("ERASE", "fail")) return -1; erases++; touched(a, n); if (is("ERASE", "cut")) { memset(flash + a, 0xFF, n / 8); report(0); } memset(flash + a, 0xFF, n); return 0; }

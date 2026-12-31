@@ -10,6 +10,10 @@
 #define FIFO_EVENTS     32u                /* up to 128 words, less when other IRQs share the queue */
 #define FIFO_POLL_US    5000u
 
+#ifdef TK11_POCSAG_PROBE
+extern volatile uint8_t gFskPollCount;
+#endif
+
 /* TIMER0 is the only reader of REG_02 while the modem runs. Keep each batch
  * with its flags: a SYNC resets the slicers before its words, FINISHED follows
  * them, and squelch edges must reach the radio in order. Only the foreground

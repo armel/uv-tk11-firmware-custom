@@ -22,15 +22,7 @@
 #include "settings.h"
 #include <assert.h>
 
-// the BK4829 has 2 bands it covers, 18MHz ~ 630MHz and 760MHz ~ 1300MHz.
-// Below 18 MHz the TK11 goes through its up-converter (driver/bk4829.c).
-
-#define BX4819_band1_lower 15000
-#define BX4819_band2_upper 130000000
-
-const freq_band_table_t BX4819_band1 = {BX4819_band1_lower,  63000000};
-const freq_band_table_t BX4819_band2 = {84000000, BX4819_band2_upper};
-
+// The TK11 converters cover HF and the gap in direct UHF reception.
 const freq_band_table_t frequencyBandTable[] =
 {
     #ifndef ENABLE_WIDE_RX
@@ -39,8 +31,8 @@ const freq_band_table_t frequencyBandTable[] =
         [BAND7_470MHz]={.lower = 47000000,  .upper = 60000000},
     #else
         // extended range
-        [BAND1_50MHz ]={.lower =  BX4819_band1_lower, .upper =  10800000},
-        [BAND7_470MHz]={.lower = 47000000, .upper = BX4819_band2_upper},
+        [BAND1_50MHz ]={.lower =    15000,  .upper = 10800000},
+        [BAND7_470MHz]={.lower = 47000000,  .upper = 130000000},
     #endif
         [BAND2_108MHz]={.lower = 10800000,  .upper = 13700000},
         [BAND3_137MHz]={.lower = 13700000,  .upper = 17400000},
@@ -304,9 +296,6 @@ int32_t RX_freq_check(const uint32_t Frequency)
 
     if (Frequency < frequencyBandTable[0].lower || Frequency > frequencyBandTable[BAND_N_ELEM - 1].upper)
         return -1;  // not allowed outside this range
-
-    if (Frequency >= BX4819_band1.upper && Frequency < BX4819_band2.lower)
-        return -1;  // BX chip does not work in this range
 
     return 0;  // OK frequency
 }

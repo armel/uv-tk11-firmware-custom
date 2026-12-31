@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "driver/ap8048.h"
+#include "driver/backlight.h"
 #include "driver/crc.h"
 #include "driver/flash_layout.h"
 #include "driver/py25q16.h"
@@ -37,16 +38,16 @@
  * that are entirely blank, see PickSector(), and records them in a directory
  * sector. Later starts look for that directory, and bring to its place in the layout
  * any listed sector that is elsewhere, see DirectoryMove(). A sector that is
- * not listed in a valid directory is never erased, except the two of
- * SPARE_SECTORS, on request from a computer that has a copy of them.
+ * not listed in a valid directory is never erased, except in the zones of the slots,
+ * configs and apps once they are ours, and those of IsSpare(), on request from a
+ * computer that has a copy of them.
  */
 
 #define SECTOR_SIZE         LAYOUT_SECTOR_SIZE
 #define PAGE_SIZE           0x100u
 #define FLASH_SIZE_MIN      LAYOUT_FLASH_SIZE
 
-/* Where a directory, and the sectors it lists, can be found. Older builds took any
- * blank sector in there. */
+/* Where a directory, and the sectors it lists, can be found */
 #define ALLOC_FIRST         (LAYOUT_DIRECTORY_BASE / SECTOR_SIZE)
 #define ALLOC_LAST          ((LAYOUT_OTHERS_BASE - 1u) / SECTOR_SIZE)
 
@@ -54,9 +55,8 @@
 #define FACTORY_FIRST       0x090000u
 #define FACTORY_END         (LAYOUT_STOCK_BASE + LAYOUT_STOCK_SIZE)
 
-/* Isolated sectors that PY25Q16_EraseSpare() may free: 77 bytes of unknown use, and
- * the start-up logo of the original firmware. */
-#define SPARE_SECTORS       { 0x0A2000u / SECTOR_SIZE, 0x156000u / SECTOR_SIZE }
+/* Left by the original firmware next to the factory data: 77 bytes of unknown use */
+#define SPARE_BASE          0x0A2000u
 
 /* Logical sectors: channels, names, attributes, VFOs, settings (0x0-0xA),
  * calibration (0x10), boot logo (0x11). */
@@ -105,6 +105,14 @@ static uint32_t gBankBase;              // of the config in use, 0 for config M
 static uint8_t  gCache[SECTOR_SIZE] __attribute__((aligned(4)));
 #define CACHE_EMPTY         0xFFu
 static uint8_t  gCacheIndex = CACHE_EMPTY;
+
+/* Logged sectors: the VFOs, then the settings, see LogLoad() */
+#define LOG_INDEX           9u
+#define LOG_COUNT           2u
+#define LOG_OFFSET          PY25Q16_LOG_OFFSET
+static uint8_t  gLogged[LOG_COUNT][LOG_OFFSET] __attribute__((aligned(4)));  // their content
+static uint16_t gLogNext[LOG_COUNT];    // offset of the next record, 0 until it is loaded
+static bool     gLogOpen[LOG_COUNT];    // has a valid header
 
 // ---------------------------------------------------------------------------
 // Default calibration
@@ -191,11 +199,12 @@ static bool FlashEraseSector(uint32_t Address)
         return true;
 
     // The chip may be write protected: lift that on the first refusal
-    if (SpiFlashErase(Address, SECTOR_SIZE) != 0 &&
-        (!FlashUnlock() || SpiFlashErase(Address, SECTOR_SIZE) != 0))
-        return false;
+    BACKLIGHT_FlashBegin(false);
+    const bool done = SpiFlashErase(Address, SECTOR_SIZE) == 0 ||
+                      (FlashUnlock() && SpiFlashErase(Address, SECTOR_SIZE) == 0);
+    BACKLIGHT_FlashEnd();
 
-    return FlashIsBlank(Address, SECTOR_SIZE);
+    return done && FlashIsBlank(Address, SECTOR_SIZE);
 }
 
 /* Address and data are page aligned, and the data is in RAM: the flash cannot
@@ -207,8 +216,11 @@ static bool FlashProgramPage(uint32_t Address, uint8_t *pPage)
     if (IsBlank(pPage, PAGE_SIZE))
         return true;
 
-    if (SpiFlashWrite(Address, pPage, PAGE_SIZE) != 0 &&
-        (!FlashUnlock() || SpiFlashWrite(Address, pPage, PAGE_SIZE) != 0))
+    BACKLIGHT_FlashBegin(true);
+    const bool done = SpiFlashWrite(Address, pPage, PAGE_SIZE) == 0 ||
+                      (FlashUnlock() && SpiFlashWrite(Address, pPage, PAGE_SIZE) == 0);
+    BACKLIGHT_FlashEnd();
+    if (!done)
         return false;
 
     for (uint32_t i = 0; i < PAGE_SIZE; i += sizeof(buffer))
@@ -449,7 +461,7 @@ static bool SectorCopy(uint32_t From, uint32_t To)
     return true;
 }
 
-/* Earlier builds put the settings elsewhere: brings them to their place in the layout.
+/* The settings may be elsewhere: brings them to their place in the layout.
  * Claim, copy, validate, and only then erase: a power cut at any moment loses nothing,
  * and the next start goes on from there. A sector whose place is not blank stays where
  * it is, and is tried again at each start. Several rounds, since a sector may leave
@@ -530,6 +542,221 @@ bool PY25Q16_IsPersistent(void)
     return gPersistent;
 }
 
+/* Programs the pages of a sector that overlap [From, To). pContent is the whole sector. */
+static bool SectorProgram(uint8_t Index, uint8_t *pContent, uint32_t From, uint32_t To)
+{
+    for (uint32_t page = From & ~(PAGE_SIZE - 1u); page < To; page += PAGE_SIZE)
+        if (!FlashProgramPage(PhysicalAddress(Index) + page, pContent + page))
+            return false;
+
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Log of the VFOs and settings
+// ---------------------------------------------------------------------------
+
+/* A simple key saves something in these two sectors, and most changes set a bit, which
+ * takes an erase. Nothing runs meanwhile, not even the dimmed light: it was visible. So
+ * the content keeps its place at the start of the sector, and the changes are added
+ * one after the other in the rest of it, which nothing else uses. The sector is only
+ * erased and written again once this room is full, about every 200 changes.
+ *
+ * The header has the checksum of the content that the changes apply to. A firmware that
+ * does not know the log, in another slot, writes over this content: the log is then
+ * void, and is not applied to something it was not made for. A record cut short by a
+ * power cut is skipped. */
+#define LOG_MAGIC           0x31474F4Cu     // "LOG1"
+
+typedef struct {
+    uint32_t Magic;
+    uint32_t Check;             // of the content at the start of the sector
+    uint32_t Unused[2];
+} LogHeader_t;
+
+typedef struct {
+    uint16_t Where;             // offset in bits 0..8, pending in 9..11, length from bit 12
+    uint8_t  Data[12];
+    uint16_t Crc;               // of everything before it
+} LogRecord_t;
+
+#define LOG_PENDING         0x0E00u
+#define LOG_FIRST           (LOG_OFFSET + sizeof(LogHeader_t))
+
+_Static_assert(LOG_OFFSET <= 0x200u, "log offset must leave bits 9..11 unused");
+_Static_assert(sizeof(LogHeader_t) == PY25Q16_LOG_HEADER && sizeof(LogRecord_t) == 16u, "log layout");
+
+static bool IsLogged(uint8_t Index)
+{
+    return Index >= LOG_INDEX && Index < LOG_INDEX + LOG_COUNT;
+}
+
+static void LogForget(void)
+{
+    memset(gLogNext, 0, sizeof(gLogNext));
+}
+
+/* Reads the content of the sector, and applies its log. */
+static bool LogLoad(uint8_t Index)
+{
+    const uint8_t  log     = Index - LOG_INDEX;
+    const uint32_t address = PhysicalAddress(Index);
+    uint8_t *const pLogged = gLogged[log];
+    uint32_t       next    = LOG_FIRST;
+    LogHeader_t    header;
+    LogRecord_t    record __attribute__((aligned(4)));
+
+    if (gLogNext[log] != 0)
+        return true;
+
+    if (SpiFlashRead(address, pLogged, LOG_OFFSET) != 0 ||
+        SpiFlashRead(address + LOG_OFFSET, (uint8_t *)&header, sizeof(header)) != 0)
+        return false;
+
+    gLogOpen[log] = header.Magic == LOG_MAGIC && header.Check == CRC_Calculate32(0, pLogged, LOG_OFFSET);
+
+    if (gLogOpen[log])
+    {
+        // To the end: what follows a record cut short may be blank, then used again
+        for (uint32_t offset = LOG_FIRST; offset < SECTOR_SIZE; offset += sizeof(record))
+        {
+            if (SpiFlashRead(address + offset, (uint8_t *)&record, sizeof(record)) != 0)
+                return false;
+            if (IsBlank((const uint8_t *)&record, sizeof(record)))
+                continue;
+            next = offset + sizeof(record);
+
+            // A pending record is outside the 512-byte range, also for older readers.
+            const uint32_t to     = record.Where & 0x0FFFu;
+            const uint32_t length = record.Where >> 12;
+
+            if (length != 0 && length <= sizeof(record.Data) && to + length <= LOG_OFFSET &&
+                record.Crc == CRC_Calculate(&record, offsetof(LogRecord_t, Crc)))
+                memcpy(pLogged + to, record.Data, length);
+        }
+    }
+    else if (!FlashIsBlank(address + LOG_OFFSET, SECTOR_SIZE - LOG_OFFSET))
+        next = SECTOR_SIZE;     // void: no room before the next erase
+
+    gLogNext[log] = next;
+    return true;
+}
+
+/* False when it does not fit, or could not be written. */
+static bool LogAppend(uint8_t Index, uint32_t Offset, const uint8_t *pData, uint32_t Size)
+{
+    uint8_t        page[PAGE_SIZE] __attribute__((aligned(4)));
+    const uint8_t  log     = Index - LOG_INDEX;
+    const uint32_t address = PhysicalAddress(Index);
+    uint32_t       next    = gLogNext[log];
+    LogRecord_t    record;
+
+    if ((Size + sizeof(record.Data) - 1u) / sizeof(record.Data) * sizeof(record) > SECTOR_SIZE - next)
+        return false;
+
+    while (Size)
+    {
+        const uint32_t base = next - next % PAGE_SIZE;
+        const uint32_t first = next;
+
+        if (SpiFlashRead(address + base, page, PAGE_SIZE) != 0)
+            return false;
+
+        if (!gLogOpen[log])
+        {
+            const LogHeader_t header = {
+                LOG_MAGIC, CRC_Calculate32(0, gLogged[log], LOG_OFFSET), { 0xFFFFFFFFu, 0xFFFFFFFFu }
+            };
+            memcpy(page, &header, sizeof(header));
+        }
+
+        for (; Size && next < base + PAGE_SIZE; next += sizeof(record))
+        {
+            const uint32_t length = Size < sizeof(record.Data) ? Size : sizeof(record.Data);
+
+            memset(&record, 0xFF, sizeof(record));
+            record.Where = Offset | length << 12;
+            memcpy(record.Data, pData, length);
+            record.Crc = CRC_Calculate(&record, offsetof(LogRecord_t, Crc));
+            // A torn write can pass the CRC with a different destination.
+            // Leave the pending bits erased until the whole page verifies.
+            record.Where |= LOG_PENDING;
+            memcpy(page + (next - base), &record, sizeof(record));
+
+            Offset += length;
+            pData  += length;
+            Size   -= length;
+        }
+
+        if (!FlashProgramPage(address + base, page))
+            return false;
+        // Only clear the pending bits of the new records. A cut during
+        // this pass can only commit complete, verified records.
+        for (uint32_t at = first; at < next; at += sizeof(record))
+            page[at - base + 1u] &= ~(LOG_PENDING >> 8);
+
+        if (!FlashProgramPage(address + base, page))
+            return false;
+        gLogOpen[log] = true;
+        gLogNext[log] = next;
+    }
+
+    return true;
+}
+
+static void LogRead(uint8_t Index, uint32_t Offset, uint8_t *pOut, uint32_t Size)
+{
+    const bool loaded = LogLoad(Index);
+
+    for (uint32_t i = 0; i < Size; i++)
+        pOut[i] = loaded && Offset + i < LOG_OFFSET ? gLogged[Index - LOG_INDEX][Offset + i] : 0xFF;
+}
+
+static void LogWrite(uint8_t Index, uint32_t Offset, const uint8_t *pData, uint32_t Size)
+{
+    const uint8_t  log     = Index - LOG_INDEX;
+    uint8_t *const pLogged = gLogged[log];
+    bool           erase   = false;
+
+    if (Offset >= LOG_OFFSET || !LogLoad(Index))
+        return;
+    if (Size > LOG_OFFSET - Offset)
+        Size = LOG_OFFSET - Offset;
+
+    // Only what changes
+    for (; Size && pData[0] == pLogged[Offset]; pData++, Offset++)
+        Size--;
+    while (Size && pData[Size - 1u] == pLogged[Offset + Size - 1u])
+        Size--;
+    if (Size == 0)
+        return;
+
+    for (uint32_t i = 0; i < Size && !erase; i++)
+        erase = (pLogged[Offset + i] & pData[i]) != pData[i];
+
+    // While there is no log, to clear bits needs none. Next to a void one, everything is
+    // written again: it must not find by chance the content that it was made for
+    const bool direct = !erase && !gLogOpen[log] && gLogNext[log] == LOG_FIRST;
+    const bool added  = !direct && LogAppend(Index, Offset, pData, Size);
+
+    memcpy(pLogged + Offset, pData, Size);
+    if (added || (direct && SectorProgram(Index, pLogged, Offset, Offset + Size)))
+        return;
+
+    // The room is full, or the quick way failed: one full rewrite, one retry
+    for (unsigned int i = 0; i < 2; i++)
+    {
+        if (FlashEraseSector(PhysicalAddress(Index)) && SectorProgram(Index, pLogged, 0, LOG_OFFSET))
+        {
+            gLogOpen[log] = false;
+            gLogNext[log] = LOG_FIRST;
+            return;
+        }
+    }
+
+    gLogNext[log] = 0;          // unknown content: read it again next time
+}
+
 void PY25Q16_Init()
 {
     SPI_FLASH_INFO info;
@@ -554,6 +781,7 @@ void PY25Q16_Init()
         gCalibrationBlank = FlashIsBlank(PhysicalAddress(INDEX_CALIBRATION), 0x200u);
 
     memset(gCache, 0xFF, sizeof(gCache));
+    LogForget();
 }
 
 bool PY25Q16_ReadFactory(uint32_t Address, void *pBuffer, uint32_t Size)
@@ -587,17 +815,19 @@ static bool IsOurs(uint32_t Sector)
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_FREE_SECTOR
+/* What the computer may erase: SPARE_BASE, and the zones that this firmware uses, or will, but
+ * for the sectors that hold something of its own. That leaves the start-up logo of the
+ * original firmware, at 0x156000, and what an earlier layout put there. */
 static bool IsSpare(uint32_t Address, uint32_t Size)
 {
-    static const uint16_t spare[] = SPARE_SECTORS;
-    const uint32_t        sector  = Address / SECTOR_SIZE;
+    const uint32_t sector = Address / SECTOR_SIZE;
 
     if (sector >= gFlashSectors || Size > SECTOR_SIZE - Address % SECTOR_SIZE || IsOurs(sector))
         return false;
-    for (uint32_t i = 0; i < ARRAY_SIZE(spare); i++)
-        if (sector == spare[i])
-            return true;
-    return false;
+
+    return sector == SPARE_BASE / SECTOR_SIZE ||
+           (Address >= LAYOUT_RXTX_LOG_BASE && Address < LAYOUT_STOCK_SOUND_BASE) ||
+           (Address >= LAYOUT_SLOTS_BASE && Address < LAYOUT_OTHERS_BASE);
 }
 
 PY25Q16_Spare_t PY25Q16_EraseSpare(uint32_t Address)
@@ -673,6 +903,8 @@ void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size)
                 pOut[i] = pByte ? *pByte : 0xFF;
             }
         }
+        else if (IsLogged(index))
+            LogRead(index, offset, pOut, length);
         else if (SpiFlashRead(PhysicalAddress(index) + offset, pOut, length) != 0)
             memset(pOut, 0xFF, length);
 
@@ -680,16 +912,6 @@ void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size)
         pOut    += length;
         Size    -= length;
     }
-}
-
-/* Programs the pages of the cache that overlap [From, To). */
-static bool CacheProgram(uint32_t From, uint32_t To)
-{
-    for (uint32_t page = From & ~(PAGE_SIZE - 1u); page < To; page += PAGE_SIZE)
-        if (!FlashProgramPage(PhysicalAddress(gCacheIndex) + page, gCache + page))
-            return false;
-
-    return true;
 }
 
 /* pData may point into the flash or the RAM. Append: the caller will write the
@@ -732,12 +954,12 @@ static void SectorWrite(uint8_t Index, uint32_t Offset, const uint8_t *pData, ui
     if (erase && Append)
         memset(gCache + to, 0xFF, SECTOR_SIZE - to);
 
-    if (!erase && CacheProgram(from, to))
+    if (!erase && SectorProgram(Index, gCache, from, to))
         return;
 
     // Needs an erase, or the quick way failed: one full rewrite, one retry
     for (unsigned int i = 0; i < 2; i++)
-        if (FlashEraseSector(PhysicalAddress(Index)) && CacheProgram(0, SECTOR_SIZE))
+        if (FlashEraseSector(PhysicalAddress(Index)) && SectorProgram(Index, gCache, 0, SECTOR_SIZE))
             return;
 
     gCacheIndex = CACHE_EMPTY;  // unknown content: read it again next time
@@ -765,6 +987,8 @@ void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, b
                     *pByte = pData[i];
             }
         }
+        else if (IsLogged(index))
+            LogWrite(index, offset, pData, length);
         else if (index < SECTOR_COUNT)
             SectorWrite(index, offset, pData, length, Append);
 
@@ -794,6 +1018,7 @@ void PY25Q16_SectorErase(uint32_t Address)
 
     FlashEraseSector(PhysicalAddress(index));
 
+    LogForget();
     if (gCacheIndex == index)
         gCacheIndex = CACHE_EMPTY;
     if (index == INDEX_CALIBRATION)
@@ -932,12 +1157,14 @@ _Static_assert(PY25Q16_BANK_SECTORS == INDEX_CALIBRATION &&
 void PY25Q16_SetBankBase(uint32_t Base)
 {
     gBankBase = Base;
+    LogForget();
 }
 
 void PY25Q16_InvalidateCache(void)
 {
     if (gPersistent)            // without storage, the cache is the settings
         gCacheIndex = CACHE_EMPTY;
+    LogForget();
 }
 
 uint32_t PY25Q16_BankSector(uint8_t Bank, uint32_t Index)
@@ -966,6 +1193,16 @@ static bool ZoneIsOurs(uint32_t Address)
 bool PY25Q16_ZoneIsBlank(uint32_t Address, uint32_t Size)
 {
     return FlashIsBlank(Address, Size);
+}
+
+/* A sector of config M counts even if it is blank: channels that nobody has filled yet. */
+bool PY25Q16_ZoneIsFree(uint32_t Address, uint32_t Size)
+{
+    for (; Size; Address += SECTOR_SIZE, Size -= SECTOR_SIZE)
+        if (IsListed(Address / SECTOR_SIZE))
+            return false;
+
+    return gPersistent;
 }
 
 bool PY25Q16_ZoneErase(uint32_t Address, uint32_t Size)

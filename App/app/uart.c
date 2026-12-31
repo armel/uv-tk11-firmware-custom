@@ -61,6 +61,7 @@
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_MEMORY_MAP
+    #include "driver/flash_layout.h"
     #include "driver/py25q16.h"
     #include "driver/ramprobe.h"
 #endif
@@ -705,8 +706,8 @@ static void CMD_0738(uint32_t Port, const uint8_t *pBuffer)
 
 #ifdef ENABLE_FEAT_F4HWN_FREE_SECTOR
 // erase a sector, and write it back. Same messages as on the UV-K1, but only for
-// the two sectors of PY25Q16_EraseSpare(): here the flash also holds the
-// bootloader, the running program and the factory calibration.
+// what PY25Q16_EraseSpare() accepts: here the flash also holds the bootloader, the
+// running program and the factory calibration.
 static uint8_t SpareStatus(PY25Q16_Spare_t Result)
 {
     switch (Result)
@@ -771,7 +772,7 @@ static void CMD_073C(uint32_t Port, const uint8_t *pBuffer)
 
 #ifdef ENABLE_FEAT_F4HWN_MEMORY_MAP
 // what the memories hold, without their content (tk11/tools/memory_map.py):
-//   MEMORY_MAP_SIZES  sectors in the flash, and end of the RAM in use
+//   MEMORY_MAP_SIZES  sectors in the flash, end of the RAM in use, version of the flash layout
 //   flash address     8 sectors, see PY25Q16_SurveySector()
 //   RAM address       1 block, see RAMPROBE_TestBlock(), and its checksum
 // The flash is only read. The RAM is written to, and restored word by word.
@@ -797,6 +798,7 @@ static void CMD_0780(uint32_t Port, const uint8_t *pBuffer)
         {
             Value[Count++] = PY25Q16_GetSectorCount();
             Value[Count++] = RAMPROBE_GetUsed();
+            Value[Count++] = LAYOUT_VERSION;
         }
         else if (Address >= RAMPROBE_FIRST && Address < RAMPROBE_END && Address % RAMPROBE_BLOCK == 0)
         {
@@ -1289,7 +1291,7 @@ void UART_HandleCommand(uint32_t Port)
             break;
         }
 
-        case 0x0722: // slot erase: wipe the whole 116 KiB slot region
+        case 0x0722: // slot erase: wipe the whole 192 KiB slot region
         {
             if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] slot + Data[2..5] timestamp
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)
@@ -1371,7 +1373,7 @@ void UART_HandleCommand(uint32_t Port)
             break;
         }
 
-        case 0x0728: // config reset: wipe the 44 KiB of a config bank (1..4)
+        case 0x0728: // config reset: wipe the 44 KiB of a config bank (1 or 2)
         {
             if (pUART_Command->Header.Size < 6u) break;   // needs Data[0] bank + Data[2..5] timestamp
             gSerialConfigCountDown_500ms = 12; // keep serial mode alive (6 s)

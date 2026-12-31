@@ -655,7 +655,15 @@ Skip:
             break;
 
         case END_OF_RX_MODE_END:
-            RADIO_SetupRegisters(true);
+#ifdef ENABLE_FEAT_F4HWN_APRS
+            if (!g_SquelchLost && APRS_KeepModem()) {
+                AUDIO_AudioPathOff();
+                gEnableSpeaker = false;
+                FUNCTION_Init();
+                FUNCTION_Select(FUNCTION_FOREGROUND);
+            } else
+#endif
+                RADIO_SetupRegisters(true);
 
             #ifdef ENABLE_NOAA
                 if (IS_NOAA_CHANNEL(gRxVfo->CHANNEL_SAVE))
@@ -853,6 +861,9 @@ void APP_StartListening(FUNCTION_Type_t function)
 
 #ifdef ENABLE_VOICE
     if (gVoiceWriteIndex == 0)       // AM/FM RX mode will be set when the voice has finished
+#endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    if (function != FUNCTION_RECEIVE || !APRS_KeepModem())
 #endif
         RADIO_SetModulation(gRxVfo->Modulation);  // no need, set it now
 
@@ -1605,7 +1616,7 @@ void APP_Update(void)
             || gCssBackgroundScan
             || gScreenToDisplay != DISPLAY_MAIN
 #ifdef ENABLE_FEAT_F4HWN_APRS
-            || gAprsRxActive      // power save calls BK4819_Sleep() which kills APRS RX
+            || gAprsAutoListen || gAprsRxActive  // also cover the gap before BgPoll re-arms RX
 #endif
 #ifdef ENABLE_FMRADIO_EMBEDDED
             || gFmRadioMode
@@ -1725,11 +1736,12 @@ void CheckKeys(void)
 #endif
 
 // -------------------- PTT ------------------------
-    const bool serialConfigInProgress = SerialConfigInProgress();
-
 #ifdef ENABLE_FEAT_F4HWN
-    const bool isPressed = GPIO_IsPttPressed() && !serialConfigInProgress;
+    const bool pressed = GPIO_IsPttPressed();
+    const bool serialConfigInProgress = KEYBOARD_PttBlocked(pressed);
+    const bool isPressed = pressed && !serialConfigInProgress;
 #else
+    const bool serialConfigInProgress = SerialConfigInProgress();
     const bool isPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT) && !serialConfigInProgress;
 #endif
 

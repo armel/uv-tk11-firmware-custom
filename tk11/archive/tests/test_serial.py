@@ -170,8 +170,8 @@ def power_cut():
 
 
 def every_sector():
-    """Asks the radio to erase then to write each of the 512 sectors: it must only accept
-    the two isolated ones, and only well-formed orders for them."""
+    """Asks the radio to erase then to write each of the sectors it must refuse: all but 0x0A2000 and the
+    zones of Fusion, and in these the ones of its settings. The others must only accept well-formed orders."""
     case, wrong = Case("every sector"), []
     port = free_sector.serial.Serial(case.port, 38400, timeout=0.05)
     radio = free_sector.Editor(port)
@@ -182,9 +182,10 @@ def every_sector():
             wrong.append(f"{name}: {got} instead of {want}")
 
     data = bytes(range(128))
+    settings = directory(REAL)[1]
     for s in [*range(512), 512, 0xFFFFF]:
         a = s * SECTOR
-        if a not in (LOGO, ONES):
+        if s in settings or not (a == ONES or 0x0B5000 <= a < 0x0C5000 or 0x0C9000 <= a < 0x1FC000):
             check(f"erase {a:#x}", radio.order(free_sector.ERASE, a), 10)
             check(f"write {a:#x}", radio.order(free_sector.WRITE, a, data), 10)
     for a in (LOGO, ONES):
@@ -223,17 +224,21 @@ def full_dump(name: str, image: bytes = REAL, **options):
     case.tool("dump_flash")
     case.stop()
     files = list(case.dumps.glob("tk11-flash-*.bin"))
+    logo = sector(image, LOGO) != free_sector.BLANK
     return (case.exit == 0 and len(files) == 1 and files[0].read_bytes() == image and case.untouched()
-            and "same as the radio says for 512 of 512" in case.output), case
+            and "same as the radio says for 512 of 512" in case.output
+            and bool(re.search(r"0x156000 .*  start-up logo$", case.output, re.M)) == logo), case
 
 
 def lying_radio():
     image = bytearray(REAL)
     image[0x150123] = 0
+    image[LOGO] = 0             # not the logo any more, although it is at its place
     case = Case("lying radio", image=bytes(image), LIE="1")
     case.tool("dump_flash")
     case.stop()
-    return case.exit == 1 and "0x150000: 1 used bytes" in case.output and case.untouched(), case
+    return (case.exit == 1 and "0x150000: 1 used bytes" in case.output and case.untouched()
+            and bool(re.search(r"0x156000 .*  unknown$", case.output, re.M))), case
 
 
 def factory(name: str, **options):
@@ -281,7 +286,7 @@ CASES = {
     "a written bit does not hold": lambda n: weak_write(),
     "power cut half-way, then restore": lambda n: power_cut(),
     "sector in use by Fusion": lambda n: fusion_owns_it(),
-    "the 510 other sectors are refused": lambda n: every_sector(),
+    "the sectors that are not ours to erase are refused": lambda n: every_sector(),
     "full dump": lambda n: full_dump(n),
     "full dump, freed sector": lambda n: full_dump(n, image=without(REAL, LOGO)),
     "full dump, noisy line": lambda n: full_dump(n, noise=25000),

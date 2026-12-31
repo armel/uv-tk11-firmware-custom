@@ -596,7 +596,9 @@ typedef struct app_api {
     /* ---- BK4819 radio access ---- */
     int16_t  (*rssi_dbm)(void);                  /* corrected RSSI of the RX VFO, dBm      */
     uint16_t (*bk_read)(uint8_t reg);            /* BK4819_ReadRegister                    */
-    void     (*bk_write)(uint8_t reg, uint16_t v);/* BK4819_WriteRegister                  */
+    /* Write RF frequency in 10 Hz units, 0x38 then 0x39. Fusion applies
+     * both words on 0x39. Reads still return the actual RX0 registers. */
+    void     (*bk_write)(uint8_t reg, uint16_t v);
     void     (*set_agc)(bool on);                /* BK4819_SetAGC                          */
     void     (*set_af)(uint8_t mode);            /* BK4819_SetAF (APP_AF_* below)          */
     void     (*audio_path)(bool on);             /* AUDIO_AudioPathOn/Off                  */

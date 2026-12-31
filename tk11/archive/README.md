@@ -32,6 +32,7 @@ overwritten: each reading creates a new file.
 | `tk11-sector-0a2000-20261229-011131.bin` | `0x0A2000`, 4 KB | 77 bytes of value 1, unknown use |
 | `tk11-logo-20261229-011131.png` | `0x156000` | The same logo, as a picture |
 | `tk11-sound-20261229-011131.wav` | `0x0C5000` | Original sound; the speed of 8 kHz is a guess |
+| `tk11-leftovers-<address>-<date>.bin` | from that address | What `free_sector.py --all` erased after a change of flash layout; blank where it left something. The original logo also has its own `tk11-sector-156000-<date>.bin` |
 | `SHA256SUMS` | | Checksums of all these files |
 
 Without `boot5` in its name, a file comes from the first radio, with a 6.x bootloader.
@@ -57,12 +58,23 @@ After a new dump, write the list again:
 [simonthewizard.com](https://simonthewizard.com/2025/12/20/quansheng-tk-11-firmware-update-tool-cps-click-to-download/):
 the site of Quansheng no longer showed its downloads. Its internal checksum is right.
 
+`tk11_v5.00.19_eng.boot6.bin` is the same firmware, taken out of its container and decrypted to a
+plain program (`tk11/tools/code_key.py`): the form a 6.x bootloader needs. It is a spare for the
+6.x radio, whose original firmware was erased before its first dump. Its signature check passes on
+that radio (`tk11/archive/analysis/check_signature.py`, confirmed 2026-12-30), so it would start.
+Flashing it needs `flash.py --raw`, because the official firmware is larger than a Fusion slot and
+uses only some exception vectors, which the normal check refuses; it overwrites Fusion's program
+only, and Fusion can be flashed back. Never written to a radio yet.
+
 `f4hwn.fusion-20261229-before-multiboot.bin` is Fusion as it was before multiboot, the last image
 that was tried on both radios. `tk11/flash/flash-firmware.sh` also takes a file, and encrypts it for a 5.x
 bootloader. The channels and settings stay where they are.
 
 `f4hwn.fusion-20261229-fm-spectrum.bin` is the build of the same day with the FM radio and the spectrum, to try
 multiboot: a slot that holds the program already running is started without any copy, so a test needs another program.
+
+Both use the earlier flash layout: `flash.py` only sends them with `--raw`, to a 6.x bootloader, and `slots.py` refuses them.
+Started on a radio with the present layout, they would take its slots and apps for something else. To test multiboot, compile another preset.
 
 ## `outputs/`: what the radio answered
 
@@ -87,6 +99,7 @@ command. Not with `free_sector.py`, which asks a question.
 | `compare_radio.py` | Compares the radio with a full dump, to see what changed since; only reads, in about a minute |
 | `compare_dumps.py` | Compares the full dumps of two radios: bootloader, factory data, use of the sectors |
 | `calibration.py` | Decodes squelch, power, battery, VOX and band plan |
+| `check_signature.py` | Tells whether the official firmware 5.00.19 would accept a radio: it listens to the number of the chip announced by the bootloader and checks the signature at `0x1FF000` of a dump, without writing. Only useful to judge a 6.x radio before trying a decrypted 5.00.19 on it |
 | `factory_transmit.py`, `factory_transmit.c` | Runs the functions of the official firmware that receive and transmit, and lists what they write to the radio chips, or their squelch thresholds (needs Docker) |
 
 ```bash
@@ -95,6 +108,10 @@ python3 tk11/archive/analysis/sectors.py tk11/archive/dumps/tk11-flash-20261229-
 
 ```bash
 python3 tk11/archive/analysis/calibration.py tk11/archive/dumps/tk11-flash-20261229-011131.bin
+```
+
+```bash
+tk11/flash/.venv/bin/python tk11/archive/analysis/check_signature.py -p /dev/cu.usbserial-XXXX
 ```
 
 ```bash
@@ -109,27 +126,29 @@ tk11/flash/.venv/bin/python tk11/archive/analysis/compare_radio.py -p /dev/cu.us
 
 | Script | What it tests |
 | --- | --- |
-| `test_layout.py` | The flash layout: same zones in the firmware, the tools and the docs, free in the dump, respected by the storage driver. The move of the settings of an earlier build, with a power cut at every write |
+| `test_layout.py` | The flash layout: same zones, limits and layout number in the firmware, the tools and the docs, free in the dump, respected by the storage driver. The move of the settings of an earlier build, with a power cut at every write. The log of the VFOs and settings: power cuts, writes that fail, an older firmware in between |
 | `test_serial.py` | All the tools of `tools/` that use the serial port, against a fake radio: noisy line, power cuts, refusals |
 | `test_boot_version.py` | `tk11/tools/boot_version.py` and `tk11/tools/boot_connect.py`, against a fake bootloader; the first must never send anything, the second only connection requests |
-| `test_flash.py` | `tk11/flash/flash.py`, against fake 6.x and 5.x bootloaders that follow the code of the real ones: each one gets the image that suits it, complete, also when answers get lost, and nothing is sent in case of doubt |
+| `test_flash.py` | `tk11/flash/flash.py`, against fake 6.x and 5.x bootloaders that follow the code of the real ones: plain and encrypted images, lost replies, and the refusal, before anything is sent, of damaged images and of those with another flash layout |
 | `test_code_key.py` | `tk11/tools/code_key.py`, the encryption of the 5.x programs, with the official firmware |
+| `test_check_signature.py` | `tk11/archive/analysis/check_signature.py`, against a fake bootloader: reads the chip number, judges a forged signature, and sends nothing. Needs the official firmware |
 | `test_squelch.py` | The factory squelch, with the calibration of two radios, compared with the real function of the official firmware, then with damaged data |
-| `test_transmit.py` | Transmitting: a press on PTT on the simulated radio, compared with the real functions of the official firmware, then everything that must not transmit. Compile `Fusion` and `Custom` first |
-| `test_front_end.py` | The filters of each band and the protection against transmitting: the real radio driver, compared with the real functions of the official firmware |
+| `test_transmit.py` | PTT, OnePush, serial bursts, transmit limits and rejection of the receive IF. Compile `Fusion` and `Custom` first. |
+| `test_front_end.py` | Compares filter selection with the original firmware and the UHF conversion table with the flash backups. Checks both PLLs across boundaries, sleep and wake. |
 | `check_aprs_send.js` | The modem of the local APRS app with the clock and bus of a TK11, followed by an independent receiver. Run it with `node` |
-| `check_backlight.js` | The dimmed light of the screen, the interrupt handler of `App/driver/backlight.c` turned into JavaScript: the brightness must stay the same while the radio chips and the flash hold the interrupts up. Run it with `node`, nothing to compile |
+| `check_backlight.js` | Runs the backlight driver logic in JavaScript. Checks flash reads, writes and erases. Compares the worst 10 ms brightness error during an APRS FIFO read and a simulated channel save. Run it with `node` |
 | `check_aprs.js` | The APRS receiver of the firmware, its C turned into JavaScript, against a simulated modem: noise, slow main loop, beeps, scan, and the main screen: squelch, sound, dual watch, false ends of transmission. Also nine frames recorded on a real TK11 (`aprs_recorded.json`). Run it with `node`, nothing to compile |
 | `test_ram_probe.py` | The machine code that tests the RAM, in a small emulator |
 | `test_chirp.py` | The CHIRP driver, with the real modules of CHIRP, against the fake radio; then what the firmware reads when it starts |
-| `test_apps.py` | Installation and launch of the local apps on a simulated TK11, crashes, power cuts and startup inside an app. Pass an output folder to save screenshots. |
-| `test_pocsag.py` | The local POCSAG RX binary, FSK adapter and interrupt driver with simulated modem data. Run separately with Docker after `./compile-app.sh pocsagrx`. |
-| `test_lights.py` | The LED and the light of the screen on a simulated TK11: a minute without a key, the blinking of the sleep, the wake-up |
+| `test_apps.py` | FM bus errors, installation, pages that are taken, FM and Spectrum shortcuts with missing and relocated apps, FM settings, spectrum sweep, crashes, power cuts and startup inside an app. Pass an output folder to save screenshots. |
+| `test_pocsag.py` | Runs the local POCSAG RX binary, FSK adapter and interrupt driver with simulated modem data. Includes delayed sample requests during sync and across batches. Run separately with Docker after `./compile-app.sh pocsagrx`. |
+| `test_lights.py` | The LED and the light of the screen on a simulated TK11: a minute without a key, the blinking of the sleep, the wake-up; a dimmed screen that does not blink while a slot is erased |
 | `test_multiboot.py` | The slots on a simulated TK11, with a 6.x and a 5.x bootloader: start of a slot, damaged and foreign data, power cuts, update over the cable. With `--full`, a power cut in every single change of the flash, in about ten minutes |
 | `test_multiconfig.py` | The configs on the same radio: menus SetCfg and CpyCfg, power cuts (all of them with `--full`), foreign data |
-| `test_slots.py` | `tk11/tools/slots.py` with the same radio: the last firmware goes into slot 1 and starts from it; noisy line, late answers, interruption, refusals |
+| `test_slots.py` | `tk11/tools/slots.py` with the same radio: installs the last build in slot 1, starts it and returns to M. Checks noisy lines, late answers, occupied zones and interrupted transfers. Then a radio that had another flash layout: nothing is lost, and `free_sector.py --all` puts it in order. Then a radio out of its box, with a 5.x and a 6.x bootloader: both slots start, and only the original logo has to go |
+| `uvstudio_bench.py` | Not a test on its own: serves UV Studio, as it is, with a simulated radio at the end of its serial port, a new one and one with the earlier flash layout. To try the page in a browser without a radio |
 | `emulator.py`, `sources/radio.c` | The simulated TK11: the whole firmware and the real code of the apps, in the ARM emulator of Docker, with a simulated flash, screen, keypad, cable and clock |
-| `common.py`, `sources/` | Compilation, fake radio (`sim.c`), fake flash (`alloc.c`, `move.c`), start of the firmware (`startup.c`), fake registers |
+| `common.py`, `sources/` | Compilation, fake radio (`sim.c`), fake flash (`alloc.c`, `move.c`, `saves.c`), start of the firmware (`startup.c`), fake registers |
 | `chirp_app.py` | Loads the modules of CHIRP from the installed application |
 
 The fake radio runs the real `uart.c`, `py25q16.c` and `ramprobe.c` of the firmware,
@@ -137,8 +156,8 @@ with the latest full dump as its flash. The tests need `clang`,
 `arm-none-eabi-objdump`, a compiled firmware, and the two private dumps. `test_chirp.py`
 also needs CHIRP in `/Applications`, and the driver in the folder `uv-k1-k5v3-chirp-driver`
 next to this project. The overlay, slot and config tests need Docker. Run
-`./compile-app.sh` here first for the app tests. Add `./compile-app.sh fm` to
-exercise the optional FM capability check. To run the main suite:
+`./compile-app.sh` here first for the app tests. It includes BroadcastFM.
+Run the main suite with
 
 ```bash
 tk11/archive/tests/run_all.sh
@@ -154,6 +173,42 @@ flash chip, cable.
 | [`aprstest/`](apps/aprstest/) | Can the data modem of the BK4829 receive APRS? **Yes:** version 0.2 decoded frames on a real radio. `App/app/aprs.c` now does it in the firmware, and receives on a real radio too |
 | [`soundtest/`](apps/soundtest/) | Why is nothing heard while that modem receives? **The squelch stays closed:** the modem disturbs its count of glitches (0.3, on a real radio) |
 | [`aprsraw/`](apps/aprsraw/) | Why is one APRS frame out of three lost? It records the raw bits of the modem on the computer. On a real radio the bits are right, but one frame out of ten was read too late. A first correction of `App/app/aprs.c` made it worse and was withdrawn |
+
+## POCSAG reception test
+
+This diagnostic build keeps the usual POCSAG RX 1.0 app. With the ARM toolchain
+available, run these commands from the repository root.
+
+```sh
+cmake --preset Fusion -B build/Fusion-Pager -DCMAKE_C_FLAGS=-DTK11_POCSAG_PROBE
+cmake --build build/Fusion-Pager
+python3 tk11/archive/tests/test_pocsag.py --probe
+```
+
+On the TK11, use FM wide and a known 1200-baud signal. Record the top line after
+the transmission. Between transmissions, press **5** and check the first letter
+changes. This resets the peak and the counters. Repeat on the same frequency.
+
+- **A** starts the modem once after the app's 50 ms audio settling delay.
+  The BK4829 looks for the 32-bit POCSAG sync word.
+- **B** asks the chip for the alternating 16-bit preamble pattern. Fusion
+  searches the FIFO bit by bit for the 32-bit sync in either polarity,
+  allowing up to two bit errors. Both paths use the same playback and app.
+
+The line reads like `B -55+S01D19L01B01`. The number after the mode is peak
+RSSI in dBm sampled at key polls. A plus means TIMER0 ran between the last
+two polls. A persistent exclamation mark means no tick was seen.
+
+| Counter | What it counts |
+| --- | --- |
+| S | Hardware sync indications, including preamble matches in B |
+| D | FIFO events, even without a sync indication |
+| L | POCSAG syncs starting a stream, from the chip in A or the software search in B |
+| B | Batches passed to playback, before the app checks the codewords |
+
+The test injects FIFO data in the ARM emulator. Only a radio can test whether
+the chip actually acquires the preamble. The normal build has no extra key or
+status line and uses A.
 
 ## What is not here
 

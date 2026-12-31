@@ -56,7 +56,7 @@ static long sys(long n, long a, long b, long c, long d, long e, long f) {
 #define LOG(...)        do { char t_[200]; int n_ = snprintf_(t_, sizeof t_, __VA_ARGS__); WRITE(2, t_, n_); } while (0)
 
 #define PROGRAM 0x8000u
-#define PROGRAM_END 0x24000u
+#define PROGRAM_END 0x37000u
 static uint8_t flash[0x200000];
 static uint32_t cipher[(PROGRAM_END - PROGRAM) / 4][2]; static bool boot5, refuse; static unsigned weak, programWrites;
 static const char *flashFile;
@@ -88,6 +88,7 @@ void SpiMasterSendByte(uint8_t b) {
 static char script[8192]; static char *next = script;
 static uint32_t now, us;                /* since the power came on */
 static int key = KEY_INVALID; static uint32_t keyEnd;
+static unsigned pendingBytes;
 static uint32_t number(char **p) { uint32_t v = 0; while (**p == ' ') ++*p; while (**p >= '0' && **p <= '9') v = v * 10 + *(*p)++ - '0'; return v; }
 static void events(void) {
     if (key != KEY_INVALID && now >= keyEnd) key = KEY_INVALID;
@@ -96,6 +97,8 @@ static void events(void) {
         char *end = strchr(p, '\n'); *end = 0; next = end + 1; p++;
         if (!strncmp(p, "key", 3)) { p += 3; key = number(&p); keyEnd = now + number(&p); }
         else if (!strncmp(p, "shot", 4)) { uint8_t s[1024]; for (int i = 0; i < 1024; i++) s[i] = lcd[i / 128][i % 128 + 4]; save(p + 5, s, sizeof s); }
+        else if (!strcmp(p, "burst")) pendingBytes = 2;
+        else if (!strcmp(p, "break")) pendingBytes = 1;
         else if (!strcmp(p, "off")) stop(0);
         else { LOG("radio: unknown event %s\n", p); stop(2); }
     }
@@ -108,6 +111,7 @@ int32_t BuartInit(uint32_t r, uint8_t d, uint8_t p, uint8_t s) { return 0; }
 int32_t BuartIOctl(int32_t c, uint32_t a) { return 0; }
 int32_t BuartSend(uint8_t *p, uint32_t n) { if (cable) WRITE(1, p, n); return n; }
 int32_t BuartRecv(uint8_t *p, uint32_t n, uint32_t wait) {
+    if (pendingBytes) { *p = --pendingBytes ? 0x55 : 0; return 1; }
     if (!cable || !room || now < READY) return 0;
     struct { int fd; short events, revents; } q = { 0, 1, 0 };
     if (sys(168, (long)&q, 1, 0, 0, 0, 0) != 1) return 0;
@@ -215,7 +219,11 @@ void ClkDpllClose(void) {} uint32_t ClkModuleClkSelGet(void) { return 0; } void 
 void ClkModuleGateEn(uint32_t m) {} void ClkSwitchDpllToRc(void) {} void GpioBuartRxIoConfig(uint8_t c) {} void GpioBuartTxIoConfig(uint8_t c) {}
 void GpioClrRegBits(uint8_t r, uint32_t g) {} void GpioSpimIoConfig(uint8_t c) {} void GpioSwIoConfig(uint8_t c) {}
 void Timer0Close(void) {} void Timer0IntClr(void) {} void Timer0Set(uint32_t u) {}
-void SarAdcGpioSel(uint8_t c) {} void SarAdcLdoinVolInit(void) {} void Timer1Close(void) {} void Timer1IntClr(void) {} void Timer1Set(uint32_t u) {}
+void SarAdcGpioSel(uint8_t c) {} void SarAdcLdoinVolInit(void) {} void Timer1Close(void) {} void Timer1IntClr(void) {}
+/* A stopwatch during page writes. Pulse timing is tested by check_backlight.js. */
+static uint32_t timer1Start;
+void Timer1Set(uint32_t u) { timer1Start = now * 1000u + us; }
+uint32_t Timer1GetTime(void) { return (now * 1000u + us - timer1Start) * 48u; }
 
 /* ---- faults: what Core/Src/appcall.S does on the radio ---- */
 struct context { unsigned long flags, link, stack[3], trap, error, mask, r[16], cpsr, address; };

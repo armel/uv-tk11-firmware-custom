@@ -90,26 +90,118 @@ static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness);
     uint16_t gSleepModeCountdown_500ms = 0;
 #endif
 
-void TIMER1_Handler(void)
+// Keep the 11 us interrupt free of extra calls even in a size-optimised build.
+static __attribute__((always_inline)) inline void BACKLIGHT_Account(int32_t elapsed)
+{
+    dutyOwed += elapsed * dutyLevel;
+    if (dutyLit)
+        dutyOwed -= elapsed * DUTY_CYCLE_LEVELS;
+}
+
+static __attribute__((always_inline)) inline void BACKLIGHT_AccountTick(void)
 {
     const uint32_t now     = SysTick->VAL;
     int32_t        elapsed = dutyTime - now;
 
-    Timer1IntClr();
-
     if (elapsed < 0)
         elapsed += SysTick->LOAD + 1;
     dutyTime = now;
+    BACKLIGHT_Account(elapsed);
+}
 
-    dutyOwed += elapsed * dutyLevel;
-    if (dutyLit)
-        dutyOwed -= elapsed * DUTY_CYCLE_LEVELS;
-
-    dutyLit = dutyOwed > 0;
+static __attribute__((always_inline)) inline void BACKLIGHT_Drive(bool lit)
+{
+    dutyLit = lit;
     if (dutyLit)
         GPIO_TurnOnBacklight();
     else
         GPIO_TurnOffBacklight();
+}
+
+void TIMER1_Handler(void)
+{
+    Timer1IntClr();
+    BACKLIGHT_AccountTick();
+    BACKLIGHT_Drive(dutyOwed > 0);
+}
+
+// Code runs from the flash. Hold A12 off while it is busy, except near full
+// brightness. An erase is too long to compensate without a visible flash.
+// For pages, borrow the stopped modulator's timer as a stopwatch. SysTick
+// alone loses whole milliseconds while the processor cannot service it.
+#define PAGE_CLOCK_US    100000
+#define PAGE_LIMIT_US      2000
+#define PAGE_ADVANCE_US     100
+#define PAGE_INITIAL_US     700
+#define CYCLES_PER_US (SystemCoreClock / 1000000)
+
+static uint32_t lastPageUs = PAGE_INITIAL_US;
+static uint32_t pageStart;
+
+void BACKLIGHT_FlashBegin(bool programPage)
+{
+    if (!timerRunning)
+        return;
+
+    NVIC_DisableIRQ(TIMER1_IRQn);
+    __DSB();
+    __ISB();
+
+    const bool hold = dutyLevel >= DUTY_CYCLE_LEVELS * 3 / 4;
+    pageStart = UINT32_MAX;
+    if (programPage) {
+        // Put part of the correction before the gap. At BLMax 4 (4/32),
+        // 50 us on balances half of a 700 us pause. Only TIMER1 is masked.
+        const uint32_t loss = hold ? DUTY_CYCLE_LEVELS - dutyLevel : dutyLevel;
+        uint32_t advance = lastPageUs * loss / (2 * (DUTY_CYCLE_LEVELS - loss));
+        if (advance > PAGE_ADVANCE_US)
+            advance = PAGE_ADVANCE_US;
+
+        Timer1Set(PAGE_CLOCK_US);
+        NVIC_ClearPendingIRQ(TIMER1_IRQn);
+        BACKLIGHT_AccountTick();
+        if (advance) {
+            BACKLIGHT_Drive(!hold);
+            SYSTICK_DelayUs(advance);
+            BACKLIGHT_AccountTick();
+        }
+        pageStart = Timer1GetTime();
+    }
+    BACKLIGHT_Drive(hold);
+}
+
+void BACKLIGHT_FlashEnd(void)
+{
+    if (!timerRunning)
+        return;
+
+    if (pageStart == UINT32_MAX) {
+        dutyOwed = 0;
+    } else {
+        const uint32_t elapsed = Timer1GetTime() - pageStart;
+        if (elapsed > PAGE_LIMIT_US * CYCLES_PER_US || NVIC_GetPendingIRQ(TIMER1_IRQn)) {
+            dutyOwed = 0;
+        } else {
+            // Only the advance is estimated. Settle the actual time on A12.
+            BACKLIGHT_Account(elapsed);
+            lastPageUs = elapsed / CYCLES_PER_US;
+
+            // Adjacent pages can leave no time for recovery between writes.
+            // Carry at most one millisecond of missing or excess light.
+            const int32_t cycles = SysTick->LOAD + 1;
+            const int32_t high = dutyLevel * cycles;
+            const int32_t low = high - DUTY_CYCLE_LEVELS * cycles;
+            if (dutyOwed > high)
+                dutyOwed = high;
+            if (dutyOwed < low)
+                dutyOwed = low;
+        }
+        Timer1Set(TICK_US);
+        NVIC_ClearPendingIRQ(TIMER1_IRQn);
+        BACKLIGHT_Drive(dutyOwed > 0);
+    }
+    dutyTime = SysTick->VAL;
+    NVIC_EnableIRQ(TIMER1_IRQn);
 }
 
 static void BACKLIGHT_StopTimer(void)
@@ -136,7 +228,10 @@ void BACKLIGHT_InitHardware()
     AP8048_GPIO_BIT(GPIO_A_OE, 12)    = 1;
 
     ClkModuleEn(TIMER1_CLK_EN);
-    NVIC_SetPriority(TIMER1_IRQn, IRQ_PRIORITY_LOWEST);
+    // TIMER0 (priority 2) can read seven BK4829 registers in one pass.
+    // Service A12 between transactions. Bus_Select still masks interrupts
+    // within each transaction, and SysTick and the UART keep priority 0.
+    NVIC_SetPriority(TIMER1_IRQn, 1u);
 }
 
 static void BACKLIGHT_Sound(void)

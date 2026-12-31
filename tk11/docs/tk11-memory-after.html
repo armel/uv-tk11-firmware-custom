@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TK11 memory · After · M + 2</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #ffffff;
+  --soft: #f4f4f2;
+  --line: #dcdcd8;
+  --ink: #191919;
+  --ink-2: #5c5c5c;
+  --fusion: #257de0;
+  --fusion-soft: #e3effc;
+  --keep: #f47230;
+  --free: #00b894;
+  --free-soft: #dcf6f0;
+  --unknown: #8d8d8d;
+  --unknown-soft: #eeeeec;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #191919;
+    --soft: #242424;
+    --line: #3b3b3b;
+    --ink: #efefef;
+    --ink-2: #a8a8a8;
+    --fusion: #338ced;
+    --fusion-soft: #15293f;
+    --keep: #e76624;
+    --free: #00a888;
+    --free-soft: #12332d;
+    --unknown: #8a8a8a;
+    --unknown-soft: #2b2b2b;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 920px; margin: 0 auto; padding: 40px 20px 80px; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 12px; letter-spacing: -.01em; }
+h2 { font-size: 23px; line-height: 1.25; margin: 64px 0 10px; }
+h3 { font-size: 17px; margin: 32px 0 6px; }
+p, ul, ol { margin: 0 0 14px; max-width: 70ch; }
+li { margin-bottom: 6px; }
+a { color: inherit; text-underline-offset: 3px; }
+code, .addr { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.addr { white-space: nowrap; }
+.muted { color: var(--ink-2); }
+:focus-visible { outline: 3px solid var(--fusion); outline-offset: 3px; }
+
+.figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px 28px; margin: 28px 0 0; }
+.figures div { border-top: 3px solid var(--mark, var(--line)); padding-top: 10px; }
+.figures dt { font-size: 14px; color: var(--ink-2); }
+.figures dd { margin: 0; }
+.figures .value { font-size: 28px; font-weight: 650; line-height: 1.25; }
+.figures .note { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 12px 0 14px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); }
+th { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 940px) { #zones td, #ramzones td { white-space: nowrap; } }
+
+.key { display: inline-block; width: 13px; height: 13px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.fusion { background: var(--fusion); }
+.plan { background: var(--fusion-soft); box-shadow: inset 0 0 0 1.5px var(--fusion); }
+.keep { background: var(--keep); }
+.free { background: var(--free); }
+.maybe { background: var(--free-soft); box-shadow: inset 0 0 0 1.5px var(--free); }
+.unknown { background: var(--unknown-soft); box-shadow: inset 0 0 0 1.5px var(--unknown); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 0; margin: 16px 0; list-style: none; font-size: 14px; max-width: none; }
+.legend li { margin: 0; }
+
+/* 512 sectors, 32 per line */
+.map { display: grid; grid-template-columns: 72px 1fr; gap: 0 8px; }
+.rows { display: grid; grid-template-rows: repeat(16, 1fr); font-size: 12px; color: var(--ink-2); }
+.rows span { align-self: center; font: 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.cells { display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px; cursor: pointer; border-radius: 4px; touch-action: manipulation; }
+.cells i { aspect-ratio: 1; border-radius: 3px; }
+.cells.dim i:not(.lit) { opacity: .22; }
+.cells i.on { outline: 2.5px solid var(--ink); outline-offset: 1px; z-index: 1; }
+.detail { background: var(--soft); border-radius: 8px; padding: 14px 18px; margin: 16px 0; min-height: 108px; }
+.detail p { margin: 0; }
+.detail strong { font-size: 17px; }
+tbody tr[data-zone] { cursor: default; }
+tbody tr[data-zone]:hover { background: var(--soft); }
+
+/* Directory simulation */
+.sim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 36px; align-items: start; }
+.sectors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 10px 0; }
+.sectors button {
+  font: 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--ink); background: var(--soft); border: 1px solid var(--line);
+  border-radius: 4px; padding: 0; height: 36px; cursor: pointer;
+}
+.sectors button[aria-pressed="true"] { background: var(--keep); border-color: var(--keep); color: #191919; }
+.sectors button.used { background: var(--fusion); border-color: var(--fusion); color: #fff; }
+.sectors button.dir { box-shadow: inset 0 0 0 2px var(--page), inset 0 0 0 4px var(--ink); }
+button.plain { font: inherit; font-size: 14px; color: var(--ink); background: none; border: 1px solid var(--ink-2); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button.plain:hover { background: var(--soft); }
+.sim table { margin-top: 0; font-size: 14px; }
+.sim td, .sim th { padding: 4px 12px 4px 0; }
+label { font-weight: 600; }
+input[type=number] { font: inherit; width: 100px; padding: 5px 8px; margin-left: 8px; color: var(--ink); background: var(--page); border: 1px solid var(--ink-2); border-radius: 6px; }
+
+/* SRAM */
+.ram { display: flex; gap: 2px; height: 44px; margin-top: 18px; }
+.ram div { border-radius: 4px; display: flex; align-items: center; padding-left: 9px; font-size: 14px; font-weight: 600; min-width: 0; }
+.ram .fusion { color: #fff; }
+.ram .free { color: #191919; }
+.ticks { position: relative; height: 24px; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+.ticks span { position: absolute; transform: translateX(-50%); top: 4px; white-space: nowrap; }
+.ticks span:first-child { transform: none; }
+.ticks span:last-child { transform: translateX(-100%); }
+
+@media (max-width: 760px) {
+  .figures { grid-template-columns: 1fr 1fr; }
+  .sim { grid-template-columns: minmax(0, 1fr); }
+  .ram div span { display: none; }
+}
+@media (max-width: 520px) {
+  h1 { font-size: 28px; }
+  .map { grid-template-columns: 1fr; }
+  .rows { display: none; }
+  .cells { gap: 1px; }
+  .cells i { border-radius: 2px; }
+}
+
+/* The two pages use the same physical scale and colours. */
+:root {
+  --slot: #266abc; --alternate: #5584c1; --metadata: #7654bd; --asset: #bf5486;
+  --config: #078572; --apps: #618898; --logs: #a57720; --empty: #e2e4e6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --slot: #417dcb; --alternate: #6592d6; --metadata: #ab8ce7; --asset: #df75a8;
+    --config: #269b88; --apps: #70909f; --logs: #bc934a; --empty: #393c41;
+  }
+}
+main { padding-top: 24px; }
+header, .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+header { margin-bottom: 24px; }
+.brand { font-size: 13px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; }
+nav { display: flex; gap: 3px; border-radius: 9px; background: var(--soft); padding: 4px; }
+nav a { font-size: 14px; padding: 5px 12px; text-decoration: none; border-radius: 6px; }
+nav a:hover { text-decoration: underline; }
+nav a[aria-current] { color: var(--page); background: var(--ink); font-weight: 600; }
+.lead { max-width: none; }
+.figures { margin-top: 20px; gap: 16px; }
+.figures .value { font-size: clamp(20px, 3vw, 26px); font-variant-numeric: tabular-nums; }
+h2 { margin-top: 40px; }
+h3 { margin-top: 24px; }
+#budget { margin: 30px 0 0; }
+#budget p, .bar, #flash + p, .caption { font-size: 14px; max-width: none; }
+#budget h2, .bar h2 { margin: 0; }
+#budget .scale { display:flex; justify-content:space-between; margin: 12px 0 5px; }
+.strip { display:grid; grid-template-columns: repeat(326,minmax(0,1fr)); height: 34px; }
+.strip > span { display:grid; place-items:center; font-size: 13px; font-weight:650; color:#fff; }
+.strip > span:first-child { border-radius: 6px 0 0 6px; }
+.strip > span:last-child { border-radius: 0 6px 6px 0; }
+.strip .alternate { background: #386eaa; }
+.strip .slot { background: #1d5ca4; }
+.strip .asset { background: #a53b71; }
+.strip .config { background: #047565; }
+.strip .apps { background: #486978; }
+@media (max-width: 440px) {
+  .strip .config { font-size: 0; }
+  .strip .config:nth-of-type(even) { background: #086354; }
+}
+.app-note { margin: 12px 0; padding: 10px 14px; border-left: 3px solid var(--apps); background: var(--soft); }
+.app-note strong { font-variant-numeric: tabular-nums; }
+#budget .legend { margin: 10px 0; gap: 4px 16px; }
+#budget .addr { font-size: 12px; }
+#flash { margin: 36px 0 10px; scroll-margin-top: 16px; }
+select { font: inherit; margin-left: 6px; background: var(--page); color: var(--ink); border: 1px solid var(--line); padding: 6px; border-radius: 6px; }
+.slot { background: var(--slot); }
+.alternate { background: var(--alternate); }
+.asset { background: var(--asset); }
+.metadata { background: var(--metadata); }
+.config { background: var(--config); }
+.apps { background: var(--apps); }
+.logs { background: var(--logs); }
+.aprs { background: #d49057; }
+.empty { background: var(--empty); }
+.cells i.logo { background-image: linear-gradient(135deg, transparent 38%, var(--ink) 38% 62%, transparent 62%); }
+.cells i.fade { opacity: .14; }
+.cells i.on, .cells.dim i.lit { opacity: 1; }
+.cells i { min-width: 0; }
+.detail { min-height: 124px; }
+.detail .bar { margin-bottom: 4px; }
+.detail p { max-width: none; font-size: 15px; }
+#zones button { text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+#zones button:hover { text-decoration: underline; }
+#zones td:last-child, #zones th:last-child { padding-right: 0; }
+#zones .addr { font-size: 13px; }
+#zones .active { background: var(--soft); }
+@media (max-width: 600px) {
+  main { padding: 18px 14px 52px; }
+  .strip > span { font-size: 12px; }
+  #budget .legend { font-size: 13px; gap: 3px 12px; }
+  .legend { gap: 4px 12px; }
+  .ram div { padding-left: 0; }
+  .ticks { font-size: 11px; }
+}
+@media print {
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .map, .detail, .figures, #budget, tr { break-inside: avoid; }
+  .scroll { overflow: visible; }
+  main { padding: 0; }
+  th, td { padding-right: 6px; }
+  #zones .addr { font-size: 11px; }
+}
+
+#comparison th[aria-current] { color: var(--ink); background: var(--soft); }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="brand">TK11 &nbsp; / &nbsp; Memory map</div>
+  <nav aria-label="Compare layouts">
+    <a href="tk11-memory-before.html">Before · M + 4</a>
+    <a href="tk11-memory-after.html" aria-current="page">After · M + 2</a>
+  </nav>
+</header>
+<h1>After · 188 KiB per firmware</h1>
+<p class="lead"><strong>Current layout.</strong> Three firmware slots and three configurations leave one continuous 516 KiB app pool and 20 KiB free for future use.</p>
+<dl class="figures" id="figures"></dl>
+
+<section id="budget" aria-labelledby="allocation">
+  <div class="bar"><h2 id="allocation">Logs, firmware, configs and apps</h2><span class="muted">1,304 KiB · 326 sectors</span></div>
+  <div class="scale"><span class="addr">0x0B5000</span><span class="addr">0x1FAFFF</span></div>
+  <div class="strip" id="strip" role="img"></div>
+  <ul id="stripKey" class="legend"></ul>
+  <p>The upper 64 KiB holds the RX/TX reservation (32 KiB) and APRS log (8 KiB). The workspace takes 4 KiB. The remaining <strong>20 KiB</strong> at <span class="addr">0x0C0000–0x0C4FFF</span> stays free, outside the app pool.</p>
+  <p class="app-note"><strong>30 app pages left (120 KiB).</strong> With all 129 pages available, the 23 compiled apps use 99 pages, including 47 for Bad Apple.</p>
+</section>
+
+<div class="bar" id="flash">
+  <h2>Flash · 2 MiB</h2>
+  <label>View <select id="mode">
+    <option value="layout">Current layout</option>
+    <option value="changed">Changed sectors</option>
+    <option value="record">Radio · 29 Dec 2026</option>
+  </select></label>
+</div>
+<p class="muted" id="hint"></p>
+<ul class="legend" id="legend"></ul>
+<div class="map">
+  <div class="rows" id="rows" aria-hidden="true"></div>
+  <div class="cells" id="cells" tabindex="0" role="application" aria-label="Flash map, 512 sectors. Use arrow keys to select a sector." aria-describedby="detail"></div>
+</div>
+<div class="detail">
+  <div class="bar"><strong id="zoneTitle"></strong><a id="compare" href="tk11-memory-before.html#flash">← Same address before</a></div>
+  <div id="detail" aria-live="polite"></div>
+</div>
+<p class="caption">In layout view, the diagonal mark locates the original logo at <span class="addr">0x156000</span> in slot 2. A radio that still holds this logo must keep the slot protected.</p>
+<h3 id="addresses">Physical addresses · current layout</h3>
+<p class="caption muted">Select a zone to locate it on the map. End addresses are inclusive. The last column reports blank space on the reference radio in December 2026.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th>Addresses</th><th>Allocation</th><th class="num">Sectors</th><th class="num">Capacity</th><th class="num">Blank in sample</th></tr></thead>
+  <tbody id="zones"></tbody>
+</table>
+</div>
+<p class="caption muted">The <a href="tk11-memory.html">reference map</a> records an older build on one radio. It had the settings next to the directory, and the original logo had already been saved and removed for this view. A blank sector contained only <code>FF</code>. Other radios may differ.</p>
+
+<h2>How the two layouts compare</h2>
+<div class="scroll">
+<table id="comparison">
+  <thead><tr><th>Function</th><th>Before · M + 4</th><th aria-current="page">After · M + 2</th></tr></thead>
+  <tbody>
+    <tr><td>Program at <span class="addr">0x008000</span></td><td>112 KiB · ends at 0x023FFF</td><td>188 KiB · ends at 0x036FFF</td></tr>
+    <tr><td>Remainder erased on update</td><td>368 KiB</td><td>292 KiB</td></tr>
+    <tr><td>Saved images</td><td>5 × 112 KiB</td><td>3 × 188 KiB</td></tr>
+    <tr><td>Header sectors</td><td>5 × 4 KiB, one before each image</td><td>3 × 4 KiB, one before each image</td></tr>
+    <tr><td>Firmware assets</td><td>5 × 12 KiB from 0x0B6000</td><td>Built into each image</td></tr>
+    <tr><td>RX/TX log · 32 KiB reserved</td><td>0x0C9000 – 0x0D0FFF</td><td>0x0B5000 – 0x0BCFFF</td></tr>
+    <tr><td>APRS log · 8 KiB</td><td>0x0D1000 – 0x0D2FFF</td><td>0x0BD000 – 0x0BEFFF</td></tr>
+    <tr><td>Free for future use</td><td>Part of the asset area</td><td>20 KiB · 0x0C0000 – 0x0C4FFF</td></tr>
+    <tr><td>Firmware slots with headers</td><td>0x0D3000 – 0x163FFF</td><td>0x0C9000 – 0x158FFF</td></tr>
+    <tr><td>Workspace</td><td>4 KiB at 0x0B5000</td><td>4 KiB at 0x0BF000</td></tr>
+    <tr><td>Configurations</td><td>M, 1, 2, 3, 4 · 220 KiB</td><td>M, 1, 2 · 132 KiB</td></tr>
+    <tr><td>Configs M, 1 and 2</td><td>0x164000 – 0x184FFF</td><td>0x159000 – 0x179FFF</td></tr>
+    <tr><td>Overlay storage</td><td>96 pages · 384 KiB</td><td>129 pages · 516 KiB</td></tr>
+    <tr><td>Overlay addresses</td><td>0x19B000 – 0x1FAFFF</td><td>0x17A000 – 0x1FAFFF</td></tr>
+    <tr><td>23 apps · 99 pages</td><td>3 pages short</td><td>30 pages left in a clear pool</td></tr>
+    <tr><td>Original logo at 0x156000</td><td>Overlaps slot 4</td><td>Overlaps slot 2</td></tr>
+  </tbody>
+</table>
+</div>
+<p>The original sound stays at <span class="addr">0x0C5000</span>. Moving the two logs and the workspace ahead of it frees 40 KiB below it. Removing configs 3 and 4 frees another 88 KiB. Together with the larger slots, these changes extend the original app pool by 33 pages while the app journal stays at <span class="addr">0x1FB000</span>.</p>
+<h3>Changing firmware</h3>
+<p>M holds an automatic backup of the firmware installed over the cable. To switch slots, a routine in SRAM copies the selected image to <span class="addr">0x008000</span>. An update over the cable erases the entire 480 KiB program area through <span class="addr">0x07FFFF</span>. A power cut during the copy may require another cable update.</p>
+<p>Each slot starts with a 4 KiB header sector and holds up to 188 KiB of firmware including fonts, text and icons. Slots M, 1 and 2 start at <span class="addr">0x0C9000</span>, <span class="addr">0x0F9000</span> and <span class="addr">0x129000</span>.</p>
+<h3>Migration to M + 2</h3>
+<p>Page 0 starts at <span class="addr">0x17A000</span>. The physical sectors that held pages 0–95 are now pages 33–128, so the apps installed before no longer start: they have to be installed again.</p>
+<p>The new zones overlap the old ones, and nothing is migrated or erased on its own. After a full copy of the flash and the update, <code>free_sector.py --all</code> saves what is in the way, then clears it. Config M keeps its channels and settings. The <a href="../../README.md#after-another-flash-layout">README</a> has the steps.</p>
+<p class="muted">The page counts use the 23 compiled apps and a simulated allocation. Image and SRAM sizes come from the Fusion build of 31 December 2026. The new layout is in the source code. It still needs testing on the radio.</p>
+
+<h2>How Fusion finds its data</h2>
+<p>A logical address such as <span class="addr">0x00A000</span> would fall inside the running program. The flash driver translates each logical sector through the directory.</p>
+<ol>
+  <li>The preferred addresses are <span class="addr">0x0B0000</span> for the directory, <span class="addr">0x159000</span> for the eleven sectors of config M, and <span class="addr">0x0B1000</span> for the shared calibration and Fusion logo.</li>
+  <li>On a fresh installation, each occupied sector takes a blank page from the overlay pool instead. Fewer pages remain available to apps.</li>
+  <li>The directory records the 13 data sectors and a checksum. The driver uses that record on subsequent starts.</li>
+</ol>
+<p>Without 14 available sectors, Fusion displays <code>NO FLASH SPACE</code> and cannot persist settings. The simulation below models the first start on a fresh radio. It does not simulate an upgrade.</p>
+
+<h3>Simulate the first start</h3>
+<p>Choose sectors to mark them as occupied. The table shows which pages Fusion would use for each record.</p>
+<div class="sim">
+  <div>
+    <p class="muted">The 14 places of the plan</p>
+    <div class="sectors" id="places"></div>
+    <p class="muted">Overlay pages 0–31</p>
+    <div class="sectors" id="pages"></div>
+    <p id="simCapacity" class="caption" aria-live="polite"></p>
+    <ul class="legend">
+      <li><span class="key keep"></span>already used</li>
+      <li><span class="key fusion"></span>taken by Fusion (outlined: directory)</li>
+    </ul>
+    <button class="plain" id="scatter" type="button">Fill at random</button>
+    <button class="plain" id="clear" type="button">Free everything</button>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Address Fusion sees</th><th>Content</th><th>Real sector</th></tr></thead>
+      <tbody id="directory"></tbody>
+    </table>
+  </div>
+</div>
+
+<h3>Where is a channel stored?</h3>
+<p><label for="channel">Channel</label><input type="number" id="channel" min="1" max="1024" value="1000"> <span class="muted">1 to 1024</span></p>
+<div class="scroll">
+<table>
+  <thead><tr><th>Data</th><th class="num">Bytes</th><th>Address Fusion sees</th><th>Real address in this example</th></tr></thead>
+  <tbody id="where"></tbody>
+</table>
+</div>
+
+<h3>Writing settings</h3>
+<p>Fusion compares a sector with its 4 KiB copy in SRAM before writing. Changes to VFOs and settings append 16-byte records to a log within their respective sectors. This reduces how often Fusion has to erase a sector. A power cut during an erase may still lose the sector.</p>
+
+<h2>SRAM · 128 KiB</h2>
+<p>Both layouts keep the 32 KiB linker limit. The hardware has three blocks of 64, 32 and 32 KiB. The chart shows the Fusion build of 31 December 2026, which uses 24,660 bytes.</p>
+<div class="ram" id="ram" role="img" aria-label="Layout of the 128 KiB, detailed in the table below"></div>
+<div class="ticks" id="ticks" aria-hidden="true"></div>
+<div class="scroll">
+<table>
+  <thead><tr><th>Addresses</th><th>Use</th><th class="num">Size</th><th>State</th></tr></thead>
+  <tbody id="ramzones"></tbody>
+</table>
+</div>
+
+<p>Overlay apps use the same 4 KiB window at <span class="addr">0x20000280</span> in both layouts. The larger firmware capacity applies only to flash.</p>
+<h3>Reference files</h3>
+<p class="muted">The <a href="tk11-memory.html">original map</a>, <a href="../../App/driver/flash_layout.h">flash layout</a>, <a href="../../Core/ap8048.ld">linker script</a> and <a href="../../App/driver/py25q16.c">directory driver</a> describe this layout. All sizes use 1 KiB = 1,024 bytes.</p>
+<noscript><p><strong>The map and the tables of this page need JavaScript.</strong></p></noscript>
+</main>
+
+<script>
+"use strict";
+
+/* Fusion build of 31 December 2026, with its fonts, icons and texts. */
+const ASSET_BYTES = 0;
+const FIRMWARE_BYTES = 112752;
+const RAM_END = 0x20006054;
+
+/* Output of tk11/tools/memory_map.py on a radio, 32 sectors per line, after freeing 0x156000 and
+ * before the build that moves the settings to their place:
+ * "." blank, "#" not blank, "F" chosen by Fusion */
+const MEASURED = [
+  "###############################.", "................................", "................................", "................................",
+  "#...............#######..##.....", "#.#.............FFFFFFFFFFFFFF..", ".....####.......................", "................................",
+  "................................", "................................", "................................", "................................",
+  "................................", "................................", "................................", ".............................#.#",
+].join("");
+
+const KB = 1024, SECTOR = 4096;
+
+/* Same zones as in App/driver/flash_layout.h. Each end address is exclusive in this array. */
+const LAYOUT = [
+  [0x000000, 0x008000, "keep", "Bootloader", "Starts the radio and receives the updates. Erasing it would make the radio useless."],
+  [0x008000, 0x037000, "fusion", "Fusion, the program", `The image takes ${FIRMWARE_BYTES.toLocaleString("en-GB")} bytes. The processor runs it right here.`],
+  [0x037000, 0x080000, "maybe", "Erased by every update", "Nothing that must last can go here."],
+  [0x080000, 0x090000, "keep", "Channels of the original firmware", "Room for 999 channels of 64 bytes. The sample radio had 16 channels in use."],
+  [0x090000, 0x0A1000, "keep", "Original settings and calibration", "VFOs, settings, band plan and factory calibration. Fusion reads the squelch and one HF setting there, and never writes."],
+  [0x0A1000, 0x0B0000, "maybe", "Next to the factory data", "This area includes unidentified data at 0x0A2000. Fusion leaves it alone."],
+  [0x0B0000, 0x0B1000, "fusion", "Directory", "The list of the 13 data sectors."],
+  [0x0B1000, 0x0B3000, "fusion", "Calibration and logo of Fusion", "Shared by all configs."],
+  [0x0B3000, 0x0B5000, "fusion", "Multiboot, state", "Which slot and which config are active. Two sectors written in turn, so that a power cut never loses both."],
+  [0x0B5000, 0x0BD000, "plan", "RX/TX log", "32 KiB reserved for the RX/TX log. The previous location started at 0x0C9000."],
+  [0x0BD000, 0x0BF000, "fusion", "APRS log", "Two sectors for the last received frames. The previous location started at 0x0D1000."],
+  [0x0BF000, 0x0C0000, "plan", "Workspace", "A 4 KiB sector reserved for transactions."],
+  [0x0C0000, 0x0C5000, "free", "Free for future use", "Five unallocated sectors, 20 KiB in total. The overlay allocator leaves them alone. Older radios may still have data here."],
+  [0x0C5000, 0x0C9000, "keep", "Sound of the original firmware", "A sound of about half a second, followed by zeros."],
+  [0x0C9000, 0x0CA000, "fusion", "Header M", "A dedicated sector for the 64-byte header of slot M. It records the image length, CRC, name and version."],
+  [0x0CA000, 0x0F9000, "fusion", "Slot M", "Automatic backup of the firmware installed over the cable. The 188 KiB image includes its assets."],
+  [0x0F9000, 0x0FA000, "fusion", "Header 1", "A dedicated sector for the 64-byte header of slot 1. It records the image length, CRC, name and version."],
+  [0x0FA000, 0x129000, "fusion", "Slot 1", "Alternative firmware with its assets in one continuous image of up to 188 KiB."],
+  [0x129000, 0x12A000, "fusion", "Header 2", "A dedicated sector for the 64-byte header of slot 2. It records the image length, CRC, name and version."],
+  [0x12A000, 0x159000, "fusion", "Slot 2", "Alternative firmware with its assets in one continuous image of up to 188 KiB. Protect the original logo at 0x156000 if present."],
+  [0x159000, 0x164000, "fusion", "Config M", "Channels and settings of the main configuration. Eleven sectors, independent of the selected firmware."],
+  [0x164000, 0x16F000, "fusion", "Config 1", "Another set of channels and settings."],
+  [0x16F000, 0x17A000, "fusion", "Config 2", "Another set of channels and settings."],
+  [0x17A000, 0x1FB000, "fusion", "Overlay apps", "129 consecutive 4 KiB pages. The first 33 pages extend the pool towards lower addresses."],
+  [0x1FB000, 0x1FC000, "fusion", "Journal of the apps", "Which app to come back to, when the radio is switched off inside one."],
+  [0x1FC000, 0x200000, "keep", "Settings of other firmware", `Used by the original firmware and the one by fagci. The bootloader itself writes the last sector, when a computer asks for it.`],
+];
+const RAM_BASE = 0x20000000, RAM_GAP = 0x280, RAM_APP = 4 * KB, RAM_STACK = 8 * KB, RAM_CACHE = 4 * KB, RAM_LIMIT = 32 * KB;
+
+/* The 13 logical sectors, in the order of the directory */
+const BLOCKS = [
+  [0x000000, "Frequencies, channels 1 to 256"], [0x001000, "Frequencies, channels 257 to 512"],
+  [0x002000, "Frequencies, channels 513 to 768"], [0x003000, "Frequencies, channels 769 to 1024"],
+  [0x004000, "Names, channels 1 to 256"], [0x005000, "Names, channels 257 to 512"],
+  [0x006000, "Names, channels 513 to 768"], [0x007000, "Names, channels 769 to 1024"],
+  [0x008000, "Channel attributes, list names"], [0x009000, "VFOs"], [0x00A000, "Settings"],
+  [0x010000, "Calibration of Fusion"], [0x011000, "Start-up logo"],
+];
+
+const KINDS = {
+  fusion:  "Used by Fusion",
+  plan:    "Reserved, not used yet",
+  free:    "Free, for the program, slots, configs or apps",
+  keep:    "Leave alone",
+  maybe:   "Blank, not used",
+  unknown: "In use, content unknown",
+};
+
+const $ = id => document.getElementById(id);
+const hex = (n, digits = 6) => "0x" + n.toString(16).toUpperCase().padStart(digits, "0");
+const number = (n, digits = 0) => n.toLocaleString("en-GB", { maximumFractionDigits: digits });
+const size = bytes => number(bytes / KB, bytes % KB ? 1 : 0) + "\u202fKiB";
+const range = (a, b, digits) => `<span class="addr">${hex(a, digits)}</span> – <span class="addr">${hex(b - 1, digits)}</span>`;
+const key = kind => `<span class="key ${kind}"></span>`;
+
+// ---------------------------------------------------------------- flash map
+
+const ZONES = LAYOUT.map(([start, end, kind, name, text]) => ({ start, end, kind, name, text }));
+const zoneNamed = name => ZONES.find(z => z.name === name);
+const PROGRAM = zoneNamed("Fusion, the program"), DIRECTORY = zoneNamed("Directory").start;
+// All overlay pages share one contiguous range. The app journal is separate.
+const POOL = zoneNamed("Overlay apps");
+const sectorsOf = (start, count) => Array.from({ length: count }, (_, i) => start / SECTOR + i);
+const PAGES = sectorsOf(POOL.start, (POOL.end - POOL.start) / SECTOR);
+
+const zoneOf = address => ZONES.find(z => address >= z.start && address < z.end);
+const SWATCHES = {
+  slot: "Firmware", metadata: "Headers", asset: "Assets", config: "Configs",
+  keep: "Protected", logs: "RX/TX log", aprs: "APRS log", apps: "Overlay apps", fusion: "Shared data",
+  plan: "Workspace", free: "Free", empty: "Erased on update"
+};
+const RECORD = { fusion: "Fusion data", keep: "Other recorded data", empty: "Blank" };
+const isBlank = sector => MEASURED[sector] === ".";
+const cells = $("cells"), mode = $("mode");
+const params = new URLSearchParams(location.search);
+const requested = Number(params.get("sector"));
+let selected = params.has("sector") && Number.isInteger(requested) && requested >= 0 && requested < 512 ? requested : 0xBF;
+if (["layout", "changed", "record"].includes(params.get("view"))) mode.value = params.get("view");
+
+function category(zone) {
+  if (zone === PROGRAM || zone.name.startsWith("Slot ")) return "slot";
+  if (zone.name.startsWith("Header ")) return "metadata";
+  if (zone.name.startsWith("Assets ")) return "asset";
+  if (zone.name.startsWith("Config ")) return "config";
+  if (zone === POOL || zone.name === "Journal of the apps") return "apps";
+  if (zone.name === "RX/TX log") return "logs";
+  if (zone.name === "APRS log") return "aprs";
+  if (zone.name === "Next to the factory data") return "keep";
+  return zone.kind === "maybe" ? "empty" : zone.kind;
+}
+function paint(zone) {
+  return ["Slot 1", "Slot 3"].includes(zone.name) ? "alternate" : category(zone);
+}
+function recorded(sector) {
+  return isBlank(sector) ? "empty" : MEASURED[sector] === "F" ? "fusion" : "keep";
+}
+function changed(s) {
+  // Same physical address, different allocation, image offset or app page number.
+  return (s >= 0x24 && s < 0x37) || (s >= 0xB5 && s < 0xC5) || (s >= 0xC9 && s < 0x1FB);
+}
+function blankIn(zone) {
+  let total = 0;
+  for (let s = zone.start / SECTOR; s < zone.end / SECTOR; s++) if (isBlank(s)) total += SECTOR;
+  return total;
+}
+
+const totals = new Map(), description = [];
+for (const zone of ZONES.filter(z => z.start >= 0x0B5000 && z.end <= 0x1FB000)) {
+  const part = document.createElement("span");
+  part.className = paint(zone);
+  const bytes = zone.end - zone.start, group = category(zone);
+  part.style.gridColumn = "span " + bytes / SECTOR;
+  part.title = zone.name + " · " + size(bytes) + " · " + hex(zone.start) + " – " + hex(zone.end - 1);
+  if (group === "slot" || group === "config") part.textContent = zone.name.slice(-1);
+  if (group === "apps") part.textContent = "Apps · " + size(bytes);
+  $("strip").append(part);
+  totals.set(group, (totals.get(group) || 0) + bytes);
+  description.push(part.title);
+}
+$("strip").setAttribute("aria-label", description.join(", "));
+for (const [group, bytes] of totals) {
+  const label = ({ slot: "Images", keep: "Sound", apps: "Apps" })[group] || SWATCHES[group];
+  $("stripKey").insertAdjacentHTML("beforeend", "<li>" + key(group) + label + " " + size(bytes) + "</li>");
+}
+
+function select(sector) {
+  cells.children[selected].classList.remove("on");
+  selected = sector;
+  const address = selected * SECTOR, zone = zoneOf(address);
+  cells.children[selected].classList.add("on");
+  const isRecord = mode.value === "record";
+  let label = zone.name, text = zone.text;
+  if (zone === POOL) label += " · page " + (address - POOL.start) / SECTOR;
+  if (zone === POOL && address >= 0x19B000)
+    text = "This sector corresponds to page " + (address - 0x19B000) / SECTOR + " in the M + 4 layout.";
+  if (category(zone) === "slot") label += " · offset " + hex(address - zone.start);
+  if (isRecord) {
+    const index = selected - DIRECTORY / SECTOR - 1;
+    label = RECORD[recorded(selected)];
+    if (MEASURED[selected] === "F") label = selected === DIRECTORY / SECTOR ? "Directory" : BLOCKS[index][1];
+    if (address === 0x0A2000) label = "Unidentified data";
+    text = "Reference radio, December 2026. The current layout assigns this sector to “" + zone.name + "”.";
+  }
+  if (address === 0x156000) text += " The original logo uses this sector on some radios.";
+  $("zoneTitle").textContent = label;
+  $("detail").innerHTML = "<p>" + range(address, address + SECTOR) + " · sector " + selected + "</p><p>" + text + "</p>";
+  const query = "?sector=" + selected + "&view=" + mode.value;
+  $("compare").href = "tk11-memory-before.html" + query + "#flash";
+  document.querySelector("nav a:not([aria-current])").href = "tk11-memory-before.html" + query;
+  for (const row of $("zones").rows) row.classList.toggle("active", row.dataset.zone === zone.name);
+}
+
+function showMap() {
+  const sample = mode.value === "record", diff = mode.value === "changed", palette = sample ? RECORD : SWATCHES;
+  const active = new Set();
+  for (let s = 0; s < 512; s++) {
+    const cell = cells.children[s], zone = zoneOf(s * SECTOR);
+    cell.className = sample ? recorded(s) : paint(zone);
+    cell.classList.toggle("fade", diff && !changed(s));
+    cell.classList.toggle("logo", !sample && s === 0x156);
+    if (!diff || changed(s)) active.add(sample ? recorded(s) : category(zone));
+  }
+  $("legend").innerHTML = Object.entries(palette).filter(([id]) => active.has(id))
+    .map(([id, name]) => "<li>" + key(id) + name + "</li>").join("");
+  $("hint").textContent = sample
+    ? "Recorded sector use on one radio with an older build. Both pages show the same historical sample."
+    : diff ? "Highlighted sectors change allocation, image offset or app page number. The selected sector stays visible."
+    : "Each square represents 4 KiB. Click, tap or use the arrow keys to keep an address selected.";
+  select(selected);
+}
+
+function light(zone) {
+  cells.classList.toggle("dim", !!zone);
+  [...cells.children].forEach((cell, i) =>
+    cell.classList.toggle("lit", !!zone && i * SECTOR >= zone.start && i * SECTOR < zone.end));
+}
+for (let i = 0; i < 512; i++) {
+  const cell = document.createElement("i");
+  cell.dataset.sector = i;
+  cells.append(cell);
+}
+for (let row = 0; row < 16; row++)
+  $("rows").insertAdjacentHTML("beforeend", "<span>" + hex(row * 32 * SECTOR) + "</span>");
+let pinned = selected;
+cells.addEventListener("pointerover", event => {
+  if (event.target.dataset.sector !== undefined) select(Number(event.target.dataset.sector));
+});
+cells.addEventListener("pointerleave", () => select(pinned));
+cells.addEventListener("click", event => {
+  if (event.target.dataset.sector === undefined) return;
+  pinned = Number(event.target.dataset.sector);
+  select(pinned);
+});
+cells.addEventListener("keydown", event => {
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -32, ArrowDown: 32 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  if (selected + step >= 0 && selected + step < 512) select(selected + step);
+  pinned = selected;
+});
+mode.addEventListener("change", showMap);
+
+for (const zone of ZONES) {
+  const row = document.createElement("tr"), bytes = zone.end - zone.start;
+  row.dataset.zone = zone.name;
+  row.innerHTML = "<td>" + range(zone.start, zone.end) + "</td><td><button type='button'>" +
+    key(paint(zone)) + zone.name + "</button></td><td class='num'>" + bytes / SECTOR +
+    "</td><td class='num'>" + size(bytes) + "</td><td class='num'>" + size(blankIn(zone)) + "</td>";
+  row.querySelector("button").addEventListener("click", () => {
+    light(null);
+    mode.value = "layout";
+    pinned = selected = zone.start / SECTOR;
+    showMap();
+    cells.focus({preventScroll:true});
+    $("flash").scrollIntoView();
+  });
+  row.addEventListener("pointerenter", () => light(zone));
+  row.addEventListener("pointerleave", () => light(null));
+  $("zones").append(row);
+}
+showMap();
+
+// ---------------------------------------------------------------- directory
+
+/* Prefer the assigned sector, then the next blank page in logical order. */
+const PLACES = [DIRECTORY / SECTOR, ...sectorsOf(zoneNamed("Config M").start, 11), ...sectorsOf(zoneNamed("Calibration and logo of Fusion").start, 2)];
+const SHOWN = [...PLACES, ...PAGES.slice(0, 32)];
+const APP_SET_PAGES = 99;
+const busy = new Set();
+let directory = 0, sectorMap = [];
+
+/* Pages that are not shown count as blank here */
+function allocate() {
+  const pages = PAGES.filter(s => !busy.has(s));
+  [directory, ...sectorMap] = PLACES.map(s => busy.has(s) ? pages.shift() : s);
+}
+
+function toPhysical(logical) {
+  const index = BLOCKS.findIndex(([start]) => logical >= start && logical < start + SECTOR);
+  return sectorMap[index] * SECTOR + logical % SECTOR;
+}
+
+function showDirectory() {
+  allocate();
+  const free = PAGES.filter(s => !busy.has(s) && s !== directory && !sectorMap.includes(s)).length;
+  const delta = free - APP_SET_PAGES;
+  $("simCapacity").textContent = free + " overlay pages available · " +
+    (delta >= 0 ? delta + " left after the 23 apps" : -delta + " short for the 23 apps") + ".";
+  for (const button of document.querySelectorAll(".sectors button")) {
+    const s = Number(button.dataset.sector), isBusy = busy.has(s);
+    const use = s === directory ? "directory" : sectorMap.includes(s) ? BLOCKS[sectorMap.indexOf(s)][1] : isBusy ? "already used" : "blank";
+    button.className = isBusy ? "" : s === directory ? "used dir" : sectorMap.includes(s) ? "used" : "";
+    button.setAttribute("aria-pressed", isBusy);
+    button.setAttribute("aria-label", `Sector ${hex(s * SECTOR)}, ${use}`);
+    button.title = `${hex(s * SECTOR)}: ${use}`;
+  }
+  $("directory").innerHTML = `<tr><td class="muted">none</td><td>Directory</td><td class="addr">${hex(directory * SECTOR)}</td></tr>` +
+    BLOCKS.map(([start, name], i) => `<tr><td class="addr">${hex(start)}</td><td>${name}</td><td class="addr">${hex(sectorMap[i] * SECTOR)}</td></tr>`).join("");
+  showChannel();
+}
+
+function showChannel() {
+  const channel = Number($("channel").value);
+  if (!Number.isInteger(channel) || channel < 1 || channel > 1024) {
+    $("where").innerHTML = `<tr><td colspan="4">Enter a channel number between 1 and 1024.</td></tr>`;
+    return;
+  }
+  const i = channel - 1;
+  $("where").innerHTML = [["Frequency, tones, modulation", 16, i * 16], ["Name", 16, 0x4000 + i * 16], ["Attributes: band, scan lists", 2, 0x8000 + i * 2]]
+    .map(([name, bytes, logical]) => `<tr><td>${name}</td><td class="num">${bytes}</td><td class="addr">${hex(logical)}</td><td class="addr">${hex(toPhysical(logical))}</td></tr>`).join("");
+}
+
+for (const s of SHOWN) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.sector = s;
+  button.textContent = s.toString(16).toUpperCase().padStart(3, "0");
+  button.addEventListener("click", () => { busy.has(s) ? busy.delete(s) : busy.add(s); showDirectory(); });
+  $(PLACES.includes(s) ? "places" : "pages").append(button);
+}
+$("scatter").addEventListener("click", () => {
+  busy.clear();
+  for (const s of SHOWN) if (Math.random() < .4) busy.add(s);
+  showDirectory();
+});
+$("clear").addEventListener("click", () => { busy.clear(); showDirectory(); });
+$("channel").addEventListener("input", showChannel);
+showDirectory();
+
+// ---------------------------------------------------------------- SRAM
+
+const ramUsed = RAM_END - RAM_BASE;
+const RAM = [
+  [RAM_GAP, "maybe", "Skipped, to put the app at the same address as on the UV-K1", "Not used"],
+  [RAM_APP, "fusion", "The overlay app that runs", KINDS.fusion],
+  [RAM_STACK, "fusion", "Stack", KINDS.fusion],
+  [ramUsed - RAM_GAP - RAM_APP - RAM_STACK - RAM_CACHE, "fusion", "Variables of Fusion", KINDS.fusion],
+  [RAM_CACHE, "fusion", "4 KiB buffer for writing to the flash", KINDS.fusion],
+  [RAM_LIMIT - ramUsed, "free", "Free within the current limit", "Free"],
+  [32 * KB, "maybe", "Rest of the first block (XMEM)", "Works, not allowed yet"],
+  [32 * KB, "maybe", "Second block (VMEM)", "Works, not allowed yet"],
+  [32 * KB, "unknown", "Third block (PMEM), audio and serial buffers", "Works, best avoided"],
+];
+let ramAddress = RAM_BASE;
+for (const [bytes, kind, name, state] of RAM) {
+  $("ram").insertAdjacentHTML("beforeend",
+    `<div class="${kind}" style="flex:${bytes} 0 0" title="${name}: ${size(bytes)}"><span>${bytes >= 7 * KB ? number(bytes / KB, 1) : ""}</span></div>`);
+  // The linker mixes the buffer with the other variables: no address of its own
+  const where = name.startsWith("Variables") ? range(ramAddress, RAM_END, 8) : name.startsWith("4 KiB buffer") ? `<span class="muted">among the variables</span>` : range(ramAddress, ramAddress + bytes, 8);
+  $("ramzones").insertAdjacentHTML("beforeend",
+    `<tr><td>${where}</td><td>${name}</td><td class="num">${size(bytes)}</td><td>${key(kind)}${state}</td></tr>`);
+  ramAddress += bytes;
+}
+for (const kb of [0, 32, 64, 96, 128])
+  $("ticks").insertAdjacentHTML("beforeend", `<span style="left:${kb / 1.28}%">${kb}\u202fKiB</span>`);
+
+// ---------------------------------------------------------------- summary
+
+const limit = PROGRAM.end - PROGRAM.start;
+const headroom = limit - FIRMWARE_BYTES;
+$("figures").innerHTML = [
+  ["Image limit per slot", size(limit), ZONES.filter(z => /^Slot [M1-4]$/.test(z.name)).length + " slots including backup M", "slot"],
+  ["Fusion image", number(FIRMWARE_BYTES) + " B", ASSET_BYTES ? "+ " + number(ASSET_BYTES) + " B asset pack" : "Assets included", "config"],
+  ["Free in a slot", number(headroom) + " B", size(headroom) + " · " + number(100 * headroom / limit, 1) + "% available", "config"],
+  ["Overlay storage", size(PAGES.length * SECTOR), PAGES.length + " pages of 4 KiB", "apps"],
+].map(([label, value, note, kind]) =>
+  '<div style="--mark:var(--' + kind + ')"><dt>' + label + '</dt><dd class="value">' + value + '</dd><dd class="note">' + note + '</dd></div>').join("");
+</script>
+</body>
+</html>

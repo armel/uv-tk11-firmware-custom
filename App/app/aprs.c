@@ -337,7 +337,7 @@ static struct {
     uint32_t check_ms;
     uint32_t squelch_ms;                   /* the squelch was last as the main screen has it */
     uint16_t reg58, reg70;                 /* as read back once armed */
-    uint16_t reg73;                        /* the radio's own */
+    uint16_t reg71, reg72, reg73;          /* before APRS took the tones and AFC */
     uint16_t mask;                         /* the interrupts of the radio, without the modem's */
     uint8_t  phase;                        /* slicer of the next sample */
     bool     lost;                         /* the radio was set for a channel since */
@@ -389,10 +389,16 @@ static uint16_t modem_mask(void)
  * scans: the modem is off then. */
 static void squelch_follow(void)
 {
+    // The timer already collects the edges every 5 ms. Only sample the
+    // fallback once per scheduler tick while the squelch agrees.
+    const uint32_t now = aprs_ms();
+    if (s_modem.lost || now == s_modem.squelch_ms)
+        return;
     const bool open = (BK4819_ReadRegister(BK4819_REG_0C) & 2u) != 0u;
-    if (s_modem.lost || open == g_SquelchLost)      /* its name is misleading: true when open */
-        s_modem.squelch_ms = aprs_ms();
-    else if (aprs_ms() - s_modem.squelch_ms >= SQUELCH_MS) {
+    if (open == g_SquelchLost)      /* its name is misleading: true when open */
+        s_modem.squelch_ms = now;
+    else if (now - s_modem.squelch_ms >= SQUELCH_MS) {
+        s_modem.squelch_ms = now;
         g_SquelchLost = open;
         BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, open);
     }
@@ -488,6 +494,20 @@ void APRS_OnModulation(void)
         modem_input();
 }
 
+// On a fixed FM channel, the demodulator is already set up. A squelch
+// edge should only gate the speaker, as in the APRS app. Even a short
+// closure can otherwise discard a frame still reaching the FIFO.
+bool APRS_KeepModem(void)
+{
+#ifdef ENABLE_FMRADIO_EMBEDDED
+    if (gFmRadioMode)
+        return false;
+#endif
+    return gAprsRxActive && !s_held && !s_modem.lost && BK_FSK_Running() &&
+           gScanStateDir == SCAN_OFF && gEeprom.DUAL_WATCH == DUAL_WATCH_OFF &&
+           gRxVfo->Modulation == MODULATION_FM && gRxVfo->pRX->CodeType == CODE_TYPE_OFF;
+}
+
 static uint16_t fifo_take(void)
 {
     BK_FSK_Event event;
@@ -520,14 +540,16 @@ uint16_t APRS_PollRadio(void)
     if (!gAprsRxActive)
         return 0;       /* the overlay owns the modem */
 
+    /* REG_02 is shared. A masked tail latched alongside FIFO data must
+     * not start the radio's 200 ms mute and retune on an uncoded VFO. */
     while (BK_FSK_Pending()) {
-        const uint16_t flags = fifo_take() & ~MODEM_FLAGS;
+        const uint16_t flags = fifo_take() & modem_mask() & ~MODEM_FLAGS;
         if (flags)
             return flags;
     }
     if (BK_FSK_Overrun()) {
         BK_FSK_Stop();
-        const uint16_t pending = BK4819_PollInterrupts() & ~MODEM_FLAGS;
+        const uint16_t pending = BK4819_PollInterrupts() & modem_mask() & ~MODEM_FLAGS;
         modem_arm();
         return pending;
     }
@@ -593,6 +615,8 @@ static void aprs_rx_start(void)
     if (gAprsRxActive)
         return;
     gAprsRxActive = true;
+    s_modem.reg71 = BK4819_ReadRegister(BK4819_REG_71);
+    s_modem.reg72 = BK4819_ReadRegister(BK4819_REG_72);
     s_modem.reg73 = BK4819_ReadRegister((BK4819_REGISTER_t)0x73);
     modem_arm();
 }
@@ -612,6 +636,8 @@ void APRS_RxStop(void)
 
     modem_off();
     BK4819_WriteRegister(BK4819_REG_70, 0);
+    BK4819_WriteRegister(BK4819_REG_71, s_modem.reg71);
+    BK4819_WriteRegister(BK4819_REG_72, s_modem.reg72);
     BK4819_WriteRegister((BK4819_REGISTER_t)0x73, s_modem.reg73);
     BK4819_SetSquelchGlitch(gRxVfo->SquelchOpenGlitchThresh, gRxVfo->SquelchCloseGlitchThresh);
     BK4819_SetSquelchNoise(gRxVfo->SquelchOpenNoiseThresh, gRxVfo->SquelchCloseNoiseThresh);
@@ -729,6 +755,16 @@ void APRS_BgPoll(void)
     if (s_held)                             /* never grab the modem under an app */
         return;
 
+    /* A saved ON setting can take effect while the radio is already
+     * asleep. Wake the receiver once, without touching the backlight. */
+    if (gAprsAutoListen && gCurrentFunction == FUNCTION_POWER_SAVE &&
+        !gReducedService && !SCANNER_IsScanning()) {
+        APRS_RxStop();
+        FUNCTION_Select(FUNCTION_FOREGROUND);
+        gBatterySaveCountdown_10ms = battery_save_count_10ms;
+        gSchedulePowerSave = false;
+    }
+
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     tx_beacon_tick();
 #endif
@@ -805,7 +841,7 @@ static void tx_power_save_restore(void)
     if (!s_tx.power_save_wake)
         return;
     s_tx.power_save_wake = false;
-    if (gCurrentFunction == FUNCTION_FOREGROUND)
+    if (!gAprsAutoListen && gCurrentFunction == FUNCTION_FOREGROUND)
         FUNCTION_Select(FUNCTION_POWER_SAVE);
 }
 

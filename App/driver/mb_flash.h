@@ -15,7 +15,7 @@
  */
 
 /*
- * Multiboot and multiconfig: slots M, 1, 2, 3, 4 and configs M, 1, 2, 3, 4.
+ * Multiboot and multiconfig: slots M, 1, 2 and configs M, 1, 2.
  *
  * Same functions, slot format and serial messages as on the UV-K1. What differs:
  *
@@ -42,9 +42,9 @@
 #define MB_INT_APP_BASE     LAYOUT_PROGRAM_BASE
 #define MB_INT_APP_SIZE     LAYOUT_PROGRAM_SIZE
 
-#define MB_SLOT_COUNT       LAYOUT_SLOT_COUNT   /* slot M, then 1 to 4      */
+#define MB_SLOT_COUNT       LAYOUT_SLOT_COUNT   /* slot M, then 1 and 2     */
 #define MB_SLOT_BACKUP      0u                  /* slot M: written by the radio itself */
-#define MB_BANK_COUNT       LAYOUT_CONFIG_COUNT /* config M, then 1 to 4    */
+#define MB_BANK_COUNT       LAYOUT_CONFIG_COUNT /* config M, then 1 and 2   */
 
 /* Header of a slot: the first 64 bytes of its header sector, the same as on the UV-K1. */
 #define MB_SLOT_MAGIC       0x31424D46u   /* "FMB1" */
@@ -91,8 +91,8 @@ uint8_t MB_ValidateSlot(uint8_t slot, mb_slot_header_t *out_header, uint32_t *ou
  * that already shows an empty gauge, or NULL. No overlay app may be running. */
 uint8_t MB_RestoreSlot(uint8_t slot, uint8_t *progress_line);
 
-/* For the serial port, slots 1 to 4 only. Write: the slot was erased first, and the header
- * comes last. */
+/* For the serial port, slots 1 and 2 only, and not the one that runs. Write: the slot was
+ * erased first, and the header comes last. */
 uint8_t MB_SlotErase(uint8_t slot);
 uint8_t MB_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_t len);
 
@@ -100,7 +100,7 @@ uint8_t MB_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_
 
 /* Which slot runs, which config is in use, which zones are ours. Two sectors, written in turn:
  * the previous record stays until the new one was read back. */
-#define MB_STATE_MAGIC      0x34504D46u     /* "FMP4": those of the UV-K1 are shorter */
+#define MB_STATE_MAGIC      0x35504D46u     /* "FMP5": another one with each LAYOUT_VERSION */
 #define MB_STATE_STARTING   (1u << 0)       /* the slot is being copied: not started yet */
 
 typedef struct {
@@ -142,7 +142,7 @@ uint32_t MB_BankBase(uint8_t bank);
 
 typedef void (*mb_progress_fn)(uint32_t done, uint32_t total);
 
-/* Configs 1 to 4: blank again, the next use starts with the values of a reset. */
+/* Configs 1 and 2: blank again, the next use starts with the values of a reset. */
 uint8_t MB_BankErase(uint8_t bank);
 
 /* Copies a config onto another, which must not be the one in use. Cut half-way, it leaves a

@@ -39,5 +39,7 @@ bool BACKLIGHT_IsOn();
 void BACKLIGHT_SetBrightness(uint8_t brigtness);
 void BACKLIGHT_Update(void);
 uint8_t BACKLIGHT_GetBrightness(void);
+void BACKLIGHT_FlashBegin(bool programPage);
+void BACKLIGHT_FlashEnd(void);
 
 #endif

@@ -29,8 +29,8 @@
  * floor taken from the quiet points) so weak stations stay visible next to
  * strong ones. Retuning goes through the radio registers. The window is kept
  * on the VFO's side of the 280 MHz VHF/UHF RF-path switch and inside the
- * chip's RX range (never in the 630-840 MHz hole), so the path chosen by the
- * loader stays valid. The sweep uses the widest RX filter (25 kHz) and
+ * radio's RX range. The loader handles frequency conversion.
+ * The sweep uses the widest RX filter (25 kHz) and
  * measures at least every 12.5 kHz, the channel raster, so that no channel
  * falls between two measurements. The history lives on app_main's stack;
  * texts, tables and bitmaps are read-only assets.

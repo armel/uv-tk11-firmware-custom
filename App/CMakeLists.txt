@@ -105,14 +105,13 @@ endif()
 
 # ---- STOCK QUANSHENG FEATURES ----
 
-# ENABLE_FMRADIO keeps the driver of the FM receiver and the FM data/helpers shared with
-# the overlay.  ENABLE_FMRADIO_EMBEDDED additionally selects the resident state machine and
-# its integration with the main scheduler: always here, there is room for it.
+# With overlays the app owns the FM screen and keys. Standalone builds
+# still need the resident interface when the receiver is enabled.
 enable_feature(ENABLE_FMRADIO
     driver/bk1080.c
     app/fm.c
 )
-if(ENABLE_FMRADIO)
+if(ENABLE_FMRADIO AND (ENABLE_FMRADIO_EMBEDDED OR NOT ENABLE_FEAT_F4HWN_OVERLAY_APPS))
     target_compile_definitions(App INTERFACE ENABLE_FMRADIO_EMBEDDED)
     target_sources(App INTERFACE ui/fmradio.c)
 endif()

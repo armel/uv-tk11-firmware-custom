@@ -30,6 +30,7 @@ from backup_factory import crc16, xor
 from boot_version import frames
 from common import last_dump
 from flash import KEYS, official
+from memory_map import LAYOUT_MARK
 
 FLASH = Path(os.environ.get("FLASH_PY", ROOT / "tk11/flash/flash.py"))
 
@@ -129,6 +130,9 @@ def new(**faults) -> Bootloader:
 
 ANY = random.randbytes(20 * 256 - 40)
 PLAIN = (ROOT / "build/Fusion/f4hwn.fusion.bin").read_bytes()
+assert PLAIN.count(LAYOUT_MARK) == 1, "compile the firmware first: this build has another flash layout"
+NO_MARK, OTHER = PLAIN.replace(LAYOUT_MARK, bytes(len(LAYOUT_MARK))), PLAIN.replace(LAYOUT_MARK, LAYOUT_MARK[:-2] + b"1\0")
+LATER = PLAIN.replace(LAYOUT_MARK, LAYOUT_MARK[:-1] + b"0")        # layout 20: it starts with the same text
 PADDED = PLAIN + b"\xff" * (-len(PLAIN) % 256)
 ENCRYPTED = code_key.encrypt(PADDED)
 OFFICIAL = (ROOT / "tk11/archive/firmware/tk11_v5.00.19_eng.bin").read_bytes()
@@ -147,6 +151,7 @@ CASES = {
     "Fusion as it is, 6.x": (new(), PLAIN, True, PLAIN, 1),
     "encrypted Fusion as it is, 5.x": (old(), ENCRYPTED, True, ENCRYPTED, 1),
     "official 5.00.19, 5.x": (old(), OFFICIAL, False, official(OFFICIAL), 1),
+    "Fusion with another flash layout, --raw": (new(), OTHER, True, OTHER, 1),
     "one answer lost, 6.x": (new(lost=(7,)), ANY, True, ANY, 2),
     "two answers lost, 5.x": (old(lost=(3, 19)), ANY, True, ANY, 3),
     "connection answered late, 6.x": (new(late=True), ANY, True, ANY, 1),
@@ -160,6 +165,10 @@ REFUSED = {
     "damaged Fusion, 6.x": (new(), DAMAGED, False),
     "damaged Fusion, 5.x": (old(), DAMAGED, False),
     "Fusion, unknown 7.x bootloader": (Bootloader(b"7.00.01", 0.2, False), PLAIN, False),
+    "Fusion from before the layout had a number, 6.x": (new(), NO_MARK, False),
+    "Fusion with another flash layout, 6.x": (new(), OTHER, False),
+    "Fusion with flash layout 20, 6.x": (new(), LATER, False),
+    "Fusion with another flash layout, encrypted, 5.x": (old(), code_key.encrypt(OTHER + b"\xff" * (-len(OTHER) % 256)), False),
     "any file, without --raw": (new(), ANY, False),
     "empty file": (new(), b"", False),
 }

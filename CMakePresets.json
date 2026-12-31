@@ -126,7 +126,8 @@
             "inherits": "default",
             "cacheVariables": {
                 "ENABLE_SPECTRUM": false,
-                "ENABLE_FMRADIO": false,
+                "ENABLE_FMRADIO": true,
+                "ENABLE_FMRADIO_EMBEDDED": false,
                 "ENABLE_VOX": false,
                 "ENABLE_AIRCOPY": false,
                 "ENABLE_FEAT_F4HWN_FULL_WATCH": true,
@@ -156,7 +157,7 @@
                 "ENABLE_FEAT_F4HWN_ACTION_PICKER": true,
                 "ENABLE_FEAT_F4HWN_MULTIBOOT": true,
                 "ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG": true,
-                "ENABLE_FEAT_F4HWN_CPY_CFG": true,
+                "ENABLE_FEAT_F4HWN_CPY_CFG": false,
                 "ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY": true,
                 "ENABLE_FEAT_F4HWN_OVERLAY_APPS": true,
                 "ENABLE_FEAT_F4HWN_OVERLAY_BEAM": true,

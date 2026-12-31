@@ -13,7 +13,7 @@ set -euo pipefail
 
 IMAGE=uvk1-uvk5v3
 RELEASE_PRESETS=(Fusion)
-FLASH_LIMIT=$((112 * 1024))   # TK11: what a multiboot slot can hold; same as in Core/ap8048.ld
+FLASH_LIMIT=$((188 * 1024))   # TK11: what a multiboot slot can hold; same as in Core/ap8048.ld
 RAM_LIMIT=$((32 * 1024))      # TK11: same as in Core/ap8048.ld
 ASSETS_LIMIT=$((12 * 1024))   # firmware asset zone of a slot (MB_ASSET_SLOT_SIZE)
 

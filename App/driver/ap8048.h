@@ -147,6 +147,7 @@ void     Timer0Set(uint32_t Us);
 void     Timer0IntClr(void);
 void     Timer0Close(void);
 void     Timer1Set(uint32_t Us);
+uint32_t Timer1GetTime(void);  // elapsed clock cycles since the last reload
 void     Timer1IntClr(void);
 void     Timer1Close(void);
 

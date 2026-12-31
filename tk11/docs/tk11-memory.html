@@ -169,17 +169,17 @@ Point at a square, or touch it, to see what it holds; with a keyboard, use the a
 <a href="../tools/free_sector.py">free_sector.py</a>. Another radio may be laid out differently. “Blank” means that every byte is <code>FF</code>.</p>
 
 <h2>The plan: a place for each function</h2>
-<p>Fusion on the UV-K1 also has multiboot, several configs, assets and overlay apps. On the TK11, all of them are there but the assets
-and the logs, whose place is kept, so that nothing has to move the day they arrive. The functions are those of the
-<a href="https://armel.github.io/flash-map/">map of the UV-K1</a>; the sizes are adapted.</p>
+<p>The TK11 adapts the <a href="https://armel.github.io/flash-map/">map of the UV-K1</a>.
+It has fewer slots and configs, and gives their room to the program and to the apps. The program runs from this large flash, not from
+a small one of its own: it keeps its fonts, icons and texts, and needs no asset pack beside it.</p>
 <div class="scroll">
 <table>
   <thead><tr><th>Function</th><th>UV-K1</th><th>TK11</th><th>What changes</th></tr></thead>
   <tbody>
-    <tr><td><strong>Multiboot</strong></td><td>slots M, 1, 2, 3, 4<br>128 KB each</td><td>slots M, 1, 2, 3, 4<br>116 KB each</td><td>An image can be 112 KB instead of 118.</td></tr>
-    <tr><td><strong>Firmware assets</strong></td><td>5 × 16 KB</td><td>5 × 12 KB</td><td>Fusion on the UV-K1 has 9 KB of them.</td></tr>
-    <tr><td><strong>Multiconfig</strong></td><td>configs M, 1, 2, 3, 4<br>64 KB each</td><td>configs M, 1, 2, 3, 4<br>44 KB each</td><td>Exactly the 11 sectors a config uses; 9 KB are still free inside them. The calibration and the logo stay shared.</td></tr>
-    <tr><td><strong>Overlay apps</strong></td><td>192 pages of 4 KB</td><td>96 pages of 4 KB, in one piece, then a page for the journal</td><td>38 of the 51 apps of v8.0.0 open here. They take 133 pages, 47 of them for Bad Apple alone; without it, all fit.</td></tr>
+    <tr><td><strong>Multiboot</strong></td><td>slots M, 1, 2, 3, 4<br>128 KB each</td><td>slots M, 1, 2<br>192 KB each</td><td>An image can be 188 KB instead of 118.</td></tr>
+    <tr><td><strong>Firmware assets</strong></td><td>5 × 16 KB</td><td>none</td><td>They stay in the program.</td></tr>
+    <tr><td><strong>Multiconfig</strong></td><td>configs M, 1, 2, 3, 4<br>64 KB each</td><td>configs M, 1, 2<br>44 KB each</td><td>Exactly the 11 sectors a config uses; a log of the changes fills 7 of the 9 KB left inside them. The calibration and the logo stay shared.</td></tr>
+    <tr><td><strong>Overlay apps</strong></td><td>192 pages of 4 KB</td><td>129 pages of 4 KB, in one piece, then a page for the journal</td><td>The 23 apps built here take 99 pages, 47 of them for Bad Apple alone.</td></tr>
     <tr><td><strong>Logs</strong></td><td>RX/TX 32 KB, APRS 8 KB</td><td>the same</td><td>The RX/TX one is not used yet.</td></tr>
     <tr><td><strong>Multiboot state, workspace</strong></td><td>8 KB and 4 KB</td><td>the same</td><td></td></tr>
   </tbody>
@@ -194,19 +194,22 @@ and the logs, whose place is kept, so that nothing has to move the day they arri
   for the cable, and the firmware has to be flashed again.</li>
   <li><strong>A 5.x bootloader wants an encrypted program.</strong> The slots hold plain ones on every radio. Before the first change, Fusion compares
   the program it runs, as the processor reads it, with the content of the flash: this tells how the copy has to be written.</li>
-  <li><strong>The original firmware keeps its logo at <span class="addr">0x156000</span></strong>, inside slot 4. On a radio that still has it,
-  <a href="../tools/free_sector.py">free_sector.py</a> saves it and frees the sector; without that, slot 4 cannot be used. On this radio, it is done.</li>
+  <li><strong>The original firmware keeps its logo at <span class="addr">0x156000</span></strong>, inside slot 2. On a radio that still has it,
+  <a href="../tools/free_sector.py">free_sector.py</a> saves it and frees the sector; without that, slot 2 cannot be used. On this radio, it is done.</li>
 </ul>
 <p>Another radio may hold something in these zones. A slot or a config is only used if its place is entirely blank; the multiboot state then
 remembers that it belongs to Fusion. <a href="../tools/memory_map.py">memory_map.py</a> shows, for each zone, how much is blank, and
 <a href="../tools/slots.py">slots.py</a> what the slots hold.</p>
+<p>When a zone moves, the layout gets another number, 2 today. The image carries it, the radio gives it over the cable, and the tools refuse to work with
+another one. After such a change, what the earlier build left is in the way: <code>free_sector.py --all</code> saves it, then clears it.
+The <a href="../../README.md#after-another-flash-layout">README</a> has the steps.</p>
 
 <h2>The directory: how Fusion finds its data</h2>
 <p>Fusion comes from the UV-K1, where a separate flash only holds data. There it reads the settings, for example, at
 <span class="addr">0x00A000</span>. On the TK11 that address falls right inside the program, so the driver translates every address:</p>
 <ol>
   <li><strong>On the first start</strong>, each of the 14 sectors has a place of its own: the directory at <span class="addr">0x0B0000</span>, config M (11 sectors)
-  at <span class="addr">0x164000</span>, the calibration and the logo at <span class="addr">0x0B1000</span>.</li>
+  at <span class="addr">0x159000</span>, the calibration and the logo at <span class="addr">0x0B1000</span>.</li>
   <li>It only takes a sector that is <strong>entirely blank</strong>. Otherwise, a blank page of the overlay apps takes over.</li>
   <li>The directory records the numbers of the 13 data sectors, with a signature and a checksum.</li>
   <li><strong>On later starts</strong>, the driver finds the directory, moves what is not at its place yet, and only writes to the sectors of the directory.</li>
@@ -254,6 +257,13 @@ The grid starts with a new radio.</p>
 <p>A flash can turn a bit from 1 to 0, but going back to 1 means erasing a whole sector. The driver therefore loads the sector into a 4 KB buffer in SRAM
 and compares. If nothing changes, it writes nothing. If bits only go to 0, it only writes the 256-byte pages concerned. Otherwise it erases the sector
 and writes it again. Every page written is read back as a check.</p>
+<p>Nothing runs during an erase, not even the dimmed light of the screen. The VFOs and the settings, which a single key may change, are therefore handled
+differently. Each of their two sectors holds 512 bytes of content, then a <strong>log</strong>: a change is added at the end of it, in a record of 16 bytes with a checksum,
+and the content itself stays as it was. The driver keeps the result of both in SRAM, 1 KB. It only erases the sector, and writes it again, once the log is full:
+about every 200 changes. The header of the log has a checksum of the content: if a firmware that does not know the log changes this content, the log no longer counts.</p>
+<p>New records use three spare bits in the destination offset. They remain set until the driver has read back
+and verified the page. A second write clears these bits. Until then, the destination is outside the 512-byte
+area and the reader skips the record. A power cut during an erase can still lose the sector.</p>
 
 <h2>The SRAM: 128 KB, 32 of them allowed</h2>
 <p>The manufacturer's kit describes 128 KB in three blocks of 64, 32 and 32 KB, each with its own clock. The measurement on a real radio confirms it:
@@ -271,7 +281,7 @@ everything above the memory Fusion uses keeps what is written there. The port is
 <h3>Can the limit be raised?</h3>
 <ul>
   <li><strong>Up to 64 KB, probably yes.</strong> It is the same block as the one Fusion already runs in. The stack stays near the bottom, and new variables
-  go above the current ones: about 42 KB would be free instead of 9.8.</li>
+  go above the current ones: about 40 KB would be free instead of 7.9.</li>
   <li><strong>The second block</strong> works too, and nothing in Fusion uses it. Best kept for later.</li>
   <li><strong>The last block is best avoided.</strong> The kit reserves it for audio buffers, and the serial port driver uses it in a mode that Fusion does not turn on.</li>
 </ul>
@@ -285,7 +295,7 @@ of a low one, and that nothing changes between two passes.</p>
 <table>
   <thead><tr><th></th><th>UV-K1</th><th>TK11</th></tr></thead>
   <tbody>
-    <tr><td>Room for the program</td><td>118 KB, in the microcontroller</td><td>112 KB, so that it fits in a slot; the bootloader accepts 480 KB</td></tr>
+    <tr><td>Room for the program</td><td>118 KB, in the microcontroller</td><td>188 KB, so that it fits in a slot; the bootloader accepts 480 KB</td></tr>
     <tr><td>Data flash</td><td>2 MB, a separate chip</td><td>the same as the program, 2 MB in all</td></tr>
     <tr><td>SRAM</td><td>16 KB</td><td>128 KB, 32 of them allowed</td></tr>
     <tr><td>Running a program</td><td>from the microcontroller</td><td>straight from the shared flash</td></tr>
@@ -294,7 +304,9 @@ of a low one, and that nothing changes between two passes.</p>
 </div>
 <p>An overlay app runs in SRAM. Fusion keeps the same 4 KB for it as on the UV-K1, at the same address, <span class="addr">0x20000280</span>, so the
 <code>.app</code> files of the UV-K1 run without being compiled again. A bigger app loads its code piece by piece. Those that use the registers of the UV-K1's chip
-are refused; those that transmit, or listen to the received audio, have nothing to work on. The <a href="../../README.md">README</a> has the list.</p>
+are refused. Fusion restricts app transmissions to the supported bands. The radio modem supports APRS and
+POCSAG at 1200 baud. Apps that need received audio, including the radiosonde decoders, get constant samples.
+The <a href="../../README.md">README</a> has the list.</p>
 
 <h2>What is still unknown</h2>
 <ul>
@@ -312,7 +324,7 @@ are refused; those that transmit, or listen to the received audio, have nothing 
   <a href="../archive/README.md">archive</a> (dumps, outputs, scripts and tests).</li>
   <li>Hardware notes and manufacturer's kit: <a href="https://github.com/fagci/tk11-fw">fagci/tk11-fw</a>, files <code>AGENTS.md</code>,
   <code>docs/tk11-hardware.md</code>, <code>src/inc/chip_info.h</code> and <code>src/inc/pmem.h</code>.</li>
-  <li>Sizes taken from the image of 29 December 2026. They are all at the start of the script of this page.</li>
+  <li>Sizes taken from the image of 31 December 2026. They are all at the start of the script of this page.</li>
 </ul>
 <noscript><p><strong>The map and the tables of this page need JavaScript.</strong></p></noscript>
 </main>
@@ -321,8 +333,8 @@ are refused; those that transmit, or listen to the received audio, have nothing 
 "use strict";
 
 /* To update after a build: size of build/Fusion/f4hwn.fusion.bin, and _end in the .map */
-const FIRMWARE_BYTES = 113524;
-const RAM_END = 0x200058B4;
+const FIRMWARE_BYTES = 112752;
+const RAM_END = 0x20006054;
 
 /* Output of tk11/tools/memory_map.py on a radio, 32 sectors per line, after freeing 0x156000 and
  * before the build that moves the settings to their place:
@@ -339,34 +351,26 @@ const KB = 1024, SECTOR = 4096;
 /* Same zones as in App/driver/flash_layout.h, checked by tk11/archive/tests/test_layout.py */
 const LAYOUT = [
   [0x000000, 0x008000, "keep", "Bootloader", "Starts the radio and receives the updates. Erasing it would make the radio useless."],
-  [0x008000, 0x024000, "fusion", "Fusion, the program", `The image takes ${FIRMWARE_BYTES.toLocaleString("en-GB")} bytes. The processor runs it right here.`],
-  [0x024000, 0x080000, "maybe", "Erased by every update", "Nothing that must last can go here."],
+  [0x008000, 0x037000, "fusion", "Fusion, the program", `The image takes ${FIRMWARE_BYTES.toLocaleString("en-GB")} bytes. The processor runs it right here.`],
+  [0x037000, 0x080000, "maybe", "Erased by every update", "Nothing that must last can go here."],
   [0x080000, 0x090000, "keep", "Channels of the original firmware", "Room for 999 channels of 64 bytes. On this radio, 16 are filled."],
   [0x090000, 0x0A1000, "keep", "Original settings and calibration", "VFOs, settings, band plan and factory calibration. Fusion reads the squelch and one HF setting there, and never writes."],
   [0x0A1000, 0x0B0000, "maybe", "Next to the factory data", "Left alone: the original firmware wrote something in the middle of it."],
   [0x0B0000, 0x0B1000, "fusion", "Directory", "The list of the 13 data sectors."],
   [0x0B1000, 0x0B3000, "fusion", "Calibration and logo of Fusion", "Shared by all configs."],
   [0x0B3000, 0x0B5000, "fusion", "Multiboot, state", "Which slot and which config are active. Two sectors written in turn, so that a power cut never loses both."],
-  [0x0B5000, 0x0B6000, "plan", "Workspace", "A sector being received, before it replaces the good one."],
-  [0x0B6000, 0x0B9000, "plan", "Assets M", "Fonts and texts of the firmware in slot M."],
-  [0x0B9000, 0x0BC000, "plan", "Assets 1", "Fonts and texts of the firmware in slot 1."],
-  [0x0BC000, 0x0BF000, "plan", "Assets 2", "Fonts and texts of the firmware in slot 2."],
-  [0x0BF000, 0x0C2000, "plan", "Assets 3", "Fonts and texts of the firmware in slot 3."],
-  [0x0C2000, 0x0C5000, "plan", "Assets 4", "Fonts and texts of the firmware in slot 4."],
+  [0x0B5000, 0x0BD000, "plan", "RX/TX log", "1024 entries of 32 bytes on the UV-K1."],
+  [0x0BD000, 0x0BF000, "fusion", "APRS log", "The last frames received."],
+  [0x0BF000, 0x0C0000, "plan", "Workspace", "A sector being received, before it replaces the good one."],
+  [0x0C0000, 0x0C5000, "maybe", "Free", "20 KB without any use yet."],
   [0x0C5000, 0x0C9000, "keep", "Sound of the original firmware", "A sound of about half a second, followed by zeros."],
-  [0x0C9000, 0x0D1000, "plan", "RX/TX log", "1024 entries of 32 bytes on the UV-K1."],
-  [0x0D1000, 0x0D3000, "fusion", "APRS log", "The last frames received."],
-  [0x0D3000, 0x0F0000, "fusion", "Slot M", "Copy of the program installed over the cable, made by the radio itself. A header, then an image of 112 KB at most."],
-  [0x0F0000, 0x10D000, "fusion", "Slot 1", "A header, then an image of 112 KB at most."],
-  [0x10D000, 0x12A000, "fusion", "Slot 2", "A header, then an image of 112 KB at most."],
-  [0x12A000, 0x147000, "fusion", "Slot 3", "A header, then an image of 112 KB at most."],
-  [0x147000, 0x164000, "fusion", "Slot 4", "A header, then an image of 112 KB at most."],
-  [0x164000, 0x16F000, "fusion", "Config M", "The current build puts the channels and settings here. When the map was measured, an earlier build had them at 0x0B1000."],
-  [0x16F000, 0x17A000, "fusion", "Config 1", "Another set of channels and settings."],
-  [0x17A000, 0x185000, "fusion", "Config 2", "Another set of channels and settings."],
-  [0x185000, 0x190000, "fusion", "Config 3", "Another set of channels and settings."],
-  [0x190000, 0x19B000, "fusion", "Config 4", "Another set of channels and settings."],
-  [0x19B000, 0x1FB000, "fusion", "Overlay apps", "An app takes a header page, then pages from anywhere in this zone. No app was installed when the map was measured."],
+  [0x0C9000, 0x0F9000, "fusion", "Slot M", "Copy of the program installed over the cable, made by the radio itself. A header, then an image of 188 KB at most."],
+  [0x0F9000, 0x129000, "fusion", "Slot 1", "A header, then an image of 188 KB at most."],
+  [0x129000, 0x159000, "fusion", "Slot 2", "A header, then an image of 188 KB at most."],
+  [0x159000, 0x164000, "fusion", "Config M", "The current build puts the channels and settings here. When the map was measured, an earlier build had them at 0x0B1000."],
+  [0x164000, 0x16F000, "fusion", "Config 1", "Another set of channels and settings."],
+  [0x16F000, 0x17A000, "fusion", "Config 2", "Another set of channels and settings."],
+  [0x17A000, 0x1FB000, "fusion", "Overlay apps", "An app takes a header page, one of the first 96, then pages from anywhere in this zone. No app was installed when the map was measured."],
   [0x1FB000, 0x1FC000, "fusion", "Journal of the apps", "Which app to come back to, when the radio is switched off inside one."],
   [0x1FC000, 0x200000, "keep", "Settings of other firmware", `Used by the original firmware and the one by fagci. The bootloader itself writes the last sector, when a computer asks for it.`],
 ];
@@ -582,8 +586,8 @@ for (const kb of [0, 32, 64, 96, 128])
 
 $("figures").innerHTML = [
   ["Memory channels", "1024", "already there, in 36 KB of flash", "fusion"],
-  ["Room left for the program", size(Math.floor((PROGRAM.end - PROGRAM.start - FIRMWARE_BYTES) / KB) * KB), `of ${size(PROGRAM.end - PROGRAM.start)}, what a multiboot slot can hold`, "free"],
-  ["Flash reserved for later", size(ZONES.reduce((sum, zone) => sum + (zone.kind === "plan" ? zone.end - zone.start : 0), 0)), "assets, logs, workspace", "fusion"],
+  ["Room left for the program", size(PROGRAM.end - PROGRAM.start - FIRMWARE_BYTES), `of ${size(PROGRAM.end - PROGRAM.start)}, what a multiboot slot can hold`, "free"],
+  ["Flash reserved for later", size(ZONES.reduce((sum, zone) => sum + (zone.kind === "plan" ? zone.end - zone.start : 0), 0)), "RX/TX log and workspace", "fusion"],
   ["Free SRAM", size(RAM_LIMIT - ramUsed), "of the 32 KB allowed; the radio has 128", "free"],
 ].map(([label, value, note, kind]) =>
   `<div style="--mark:var(--${kind})"><dt>${label}</dt><dd class="value">${value}</dd><dd class="note">${note}</dd></div>`).join("");

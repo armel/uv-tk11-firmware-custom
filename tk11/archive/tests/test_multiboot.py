@@ -9,6 +9,7 @@ one with a 5.x bootloader (encrypted program). No real radio is touched.
 The power is cut in the middle of the changes of the flash: a part of them, or all with --full.
 """
 
+import binascii
 import os
 import random
 import struct
@@ -18,13 +19,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from common import ROOT, directory, first_start, last_dump, work_dir
-from emulator import (POWER_CUT, PROGRAM, PROGRAM_SIZE, RESTARTED, SWITCHED_OFF, Run, build, code_key)
+from common import ROOT, directory, first_start, last_dump, settled, work_dir
+from emulator import (POWER_CUT, PROGRAM, PROGRAM_END, PROGRAM_SIZE, RESTARTED, SWITCHED_OFF, Run, build, code_key)
 
 SECTOR = 0x1000
-PROGRAM_END = 0x24000
-STATE, SLOTS, CONFIGS, LOGO = 0x0B3000, 0x0D3000, 0x164000, 0x156000
-SLOT_SIZE, CONFIG_SIZE = 0x1D000, 0x0B000
+STATE, SLOTS, CONFIGS, LOGO = 0x0B3000, 0x0C9000, 0x159000, 0x156000
+SLOT_SIZE, CONFIG_SIZE = 0x30000, 0x0B000
+NAMES = "M12"
 STARTING = 1
 MENU = (0, "key", "MENU", 1500)
 
@@ -68,6 +69,20 @@ def put_slot(flash: bytes, n: int, image: bytes, name: bytes = b"Test", **wrong)
     return flash[:slot(n)] + content.ljust(SLOT_SIZE, b"\xff") + flash[slot(n + 1):]
 
 
+def settings_at(flash: bytes, base: int) -> bytes:
+    """The settings with config M there, as the directory allows."""
+    record, sectors = directory(flash)
+    flash, places = bytearray(flash), [sector * SECTOR for sector in sectors[1:12]]
+    content = [flash[place:place + SECTOR] for place in places]
+    for place in places:
+        flash[place:place + SECTOR] = b"\xff" * SECTOR
+    for n, data in enumerate(content):
+        flash[base + n * SECTOR:base + (n + 1) * SECTOR] = data
+        struct.pack_into("<H", flash, record + 8 + 2 * n, base // SECTOR + n)
+    struct.pack_into("<H", flash, record + 34, binascii.crc_hqx(bytes(flash[record:record + 34]), 0))
+    return bytes(flash)
+
+
 def state(flash: bytes) -> dict:
     """The newest record, checked as the firmware does."""
     names = ("magic", "generation", "size", "crc", "slot", "slot_inv", "bank", "bank_inv", "zones", "flags", "check")
@@ -75,7 +90,7 @@ def state(flash: bytes) -> dict:
     for copy in (0, 1):
         raw = flash[STATE + copy * SECTOR:][:28]
         record = dict(zip(names, struct.unpack("<4s3I4B2HI", raw)))
-        if record["magic"] == b"FMP4" and record["check"] == zlib.crc32(raw[:24]):
+        if record["magic"] == b"FMP5" and record["check"] == zlib.crc32(raw[:24]):
             assert record["slot"] ^ record["slot_inv"] == record["bank"] ^ record["bank_inv"] == 255
             records.append(record)
     return max(records, key=lambda r: r["generation"]) if records else {}
@@ -84,8 +99,8 @@ def state(flash: bytes) -> dict:
 def changed(before: bytes, after: bytes) -> set:
     """Names of what differs, sector by sector."""
     zones = {"program": (PROGRAM, PROGRAM_END), "state": (STATE, STATE + 2 * SECTOR), "directory": (0x0B0000, 0x0B3000),
-             **{f"slot {'M1234'[n]}": (slot(n), slot(n + 1)) for n in range(5)},
-             **{f"config {'M1234'[n]}": (config(n), config(n + 1)) for n in range(5)}}
+             **{f"slot {name}": (slot(n), slot(n + 1)) for n, name in enumerate(NAMES)},
+             **{f"config {name}": (config(n), config(n + 1)) for n, name in enumerate(NAMES)}}
     found = set()
     for address in range(0, len(before), SECTOR):
         if before[address:address + SECTOR] != after[address:address + SECTOR]:
@@ -98,7 +113,7 @@ def changed(before: bytes, after: bytes) -> set:
 FULL = "--full" in sys.argv
 WORK = work_dir()
 CUTS = ThreadPoolExecutor(max(2, (os.cpu_count() or 4) - 4))
-FIRST, SECOND, SMALL = program(1, PROGRAM_SIZE), program(2, 0x1BF34), program(3, 0x5004)
+FIRST, SECOND, SMALL = program(1, PROGRAM_SIZE), program(2, 0x2EF34), program(3, 0x5004)
 
 
 class Radio:
@@ -129,7 +144,7 @@ class Radio:
     def choose(self, n: int, *more, **options) -> Run:
         """MENU held at power-on, the slot, MENU, MENU."""
         now = state(self.flash)["slot"]
-        moves = [(2600 + 300 * i, "key", "DOWN") for i in range((n - now) % 5)]
+        moves = [(2600 + 300 * i, "key", "DOWN") for i in range((n - now) % len(NAMES))]
         at = 2600 + 300 * len(moves)
         return self.on(MENU, *moves, (at, "shot", "list"), (at + 100, "key", "MENU"), (at + 500, "shot", "confirm"),
                        (at + 600, "key", "MENU"), *((at + t, *what) for t, *what in more), (at + 4000, "shot", "end"),
@@ -147,7 +162,7 @@ def prepare(boot5: bool) -> Radio:
     """The latest dump, after a first start; FIRST came over the cable; slots 1 and 2 are full."""
     flash = first_start(last_dump("flash"), work_dir())
     # Whatever the radio did since: neither the logo, nor slots, nor configs but M
-    for start, end in ((STATE, STATE + 2 * SECTOR), (slot(0), slot(5)), (config(1), config(5))):
+    for start, end in ((STATE, STATE + 2 * SECTOR), (slot(0), slot(3)), (config(1), config(3))):
         flash = flash[:start] + b"\xff" * (end - start) + flash[end:]
     radio = Radio(install(flash, FIRST, boot5), boot5)
     radio.on()
@@ -181,7 +196,7 @@ def start_slots(radio: Radio) -> str:
         assert changed(before, radio.flash) <= {"program", "state"}, changed(before, radio.flash)
         radio.on()
         radio.runs(image, n)
-        assert changed(before, radio.flash) <= {"program", "state", f"config {'M1234'[n]}"}
+        assert changed(before, radio.flash) <= {"program", "state", f"config {NAMES[n]}"}
     return "slot 1, slot 2, then slot M again: exactly what the cable would have written"
 
 
@@ -196,7 +211,7 @@ def refusals(radio: Radio) -> str:
         "program of a UV-K1": put_slot(good, 1, bytes(k1)),
         "no mark for the bootloader": put_slot(good, 1, SECOND[:0x9C] + bytes(4) + SECOND[0xA0:]),
         "not complete": put_slot(good, 1, SECOND, flags=0),
-        "too big": put_slot(good, 1, SECOND, size=0x1C004),
+        "too big": put_slot(good, 1, SECOND, size=0x2F004),
         "empty": good[:slot(1)] + b"\xff" * SLOT_SIZE + good[slot(2):],
     }
     for name, flash in cases.items():
@@ -226,10 +241,8 @@ def bad_writes(radio: Radio) -> str:
 def encryption_unknown(radio: Radio) -> str:
     """The flash does not hold what the processor reads, nor its encryption by the known method."""
     before = bytearray(radio.flash)
-    at = PROGRAM_END - 0x100 + 5 if radio.boot5 else PROGRAM + 0x1B000
     if not radio.boot5:
         return "(5.x only)"
-    del at
     odd = bytearray((WORK / "cipher").read_bytes())
     odd[-2000 * 8 + 4] ^= 1
     (WORK / "odd").write_bytes(odd)
@@ -301,7 +314,7 @@ def cable_update(radio: Radio) -> str:
     radio.runs(other, 0)
     assert radio.flash[slot(0) + SECTOR:][:len(other)] == other
     assert changed(before, radio.flash) <= {"state", "slot M", "config M"}
-    return "it becomes slot M, with config M; slots 1 to 4 stay"
+    return "it becomes slot M, with config M; slots 1 and 2 stay"
 
 
 def foreign_data(radio: Radio) -> str:
@@ -319,7 +332,13 @@ def foreign_data(radio: Radio) -> str:
     in_config = radio.copy(radio.flash[:config(1) + 0x500] + b"original" + radio.flash[config(1) + 0x508:])
     before = in_config.flash
     assert in_config.choose(1).code == SWITCHED_OFF and in_config.flash == before
-    return "nothing of it is erased: slot M, state and config 1 are given up instead"
+    # The settings had to go to the place of config 1, since theirs holds something else
+    flash = bytearray(settings_at(radio.flash, config(1)))
+    for start in range(config(0), config(1), SECTOR):
+        flash[start:start + 8] = b"original"
+    at_home = radio.copy(bytes(flash))
+    assert at_home.choose(1).code == SWITCHED_OFF and at_home.flash == flash, changed(flash, at_home.flash)
+    return "nothing of it is erased: slot M, state and config 1 are given up instead; nor config M in the place of config 1"
 
 
 def state_lost(radio: Radio) -> str:
@@ -345,10 +364,10 @@ def keys_at_start(radio: Radio) -> str:
     assert radio.flash == before and run.shots["list"] != run.shots["main"]
     radio.on((0, "key", "SIDE2", 1500), (5000, "off"))
     assert changed(before, radio.flash) == {"config M"}
-    locks = [flash[config(0) + 0xA004] >> 1 & 1 for flash in (before, radio.flash)]
+    locks = [settled(flash)[config(0) + 0xA004] >> 1 & 1 for flash in (before, radio.flash)]
     assert locks == [0, 1], locks
     radio.on((0, "key", "SIDE2", 1500), (5000, "off"))
-    assert not radio.flash[config(0) + 0xA004] >> 1 & 1
+    assert not settled(radio.flash)[config(0) + 0xA004] >> 1 & 1
     return "MENU shows the slots, EXIT goes on; the lower side key locks and unlocks the menu"
 
 

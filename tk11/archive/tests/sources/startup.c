@@ -18,6 +18,7 @@ static uint8_t flash[0x200000]; static unsigned writes, erases;
 const char Version[] = "F4HWN v8.0.0";
 FakeSCB fakeScb;
 volatile uint32_t fake_gpio;
+void BACKLIGHT_FlashBegin(bool programPage) { (void)programPage; } void BACKLIGHT_FlashEnd(void) {}
 void SpiFlashInfoInit(void) {}
 int32_t SpiFlashGetInfo(SPI_FLASH_INFO *i) { i->Capacity = sizeof flash; return 0; }
 int32_t SpiFlashRead(uint32_t a, uint8_t *p, uint32_t n) { memcpy(p, flash + a, n); return 0; }

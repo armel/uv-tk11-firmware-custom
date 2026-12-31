@@ -27,18 +27,19 @@ resident analyser, the app shows no screen saver.
 
 The application imports the former resident Spectrum settings at external
 flash address `0x00A148` on its first run, then uses its per-app configuration.
-It advertises the `spectrum` shortcut, used by the K1 F+5 path (when NOAA is
-absent) and the K10 Spectrum key. UP/DOWN follow the SetNav setting
-(`nav_dir`) on the UV-K1, like the resident analyser did; the K10 keeps them
-fixed.
+It advertises the `spectrum` shortcut. Fusion on the TK11 finds it in the
+installed app headers and opens it with F then 5. The loader applies the
+same frequency conversion as the VFO when the app writes the frequency pair.
+For example, at 650 MHz the sweep runs around 150 MHz on RX0. This has
+been checked in the simulator. Sensitivity still needs a hardware test.
 
-Build and install (performed by Armel):
+Build and install on the TK11 with
 
 ```bash
 ./compile-app.sh spectrum
-python3 App/apps/install_app.py /dev/cu.usbmodemXXXX build/Apps/Spectrum.app --verify
+tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX build/Apps/Spectrum.app
 ```
 
-The installer takes any free slot of the app pool. The Fusion preset deliberately
-has `ENABLE_SPECTRUM=false`: Spectrum must therefore be installed for its
-shortcut keys to work.
+The installer takes any free slot of the app pool. The default Fusion preset
+keeps the resident analyser disabled (`ENABLE_SPECTRUM=false`). The shortcut
+becomes available when Spectrum is installed.

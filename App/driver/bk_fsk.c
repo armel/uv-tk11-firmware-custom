@@ -11,9 +11,16 @@ static struct {
     bool running;
 } s_fifo;
 
+#ifdef TK11_POCSAG_PROBE
+volatile uint8_t gFskPollCount;
+#endif
+
 void TIMER0_Handler(void)
 {
     Timer0IntClr();
+#ifdef TK11_POCSAG_PROBE
+    ++gFskPollCount;
+#endif
     if (s_fifo.overrun)
         return;
 

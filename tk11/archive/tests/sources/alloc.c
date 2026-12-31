@@ -16,6 +16,7 @@
 static uint8_t flash[LAYOUT_FLASH_SIZE];
 static bool    touched[SECTORS];
 
+void BACKLIGHT_FlashBegin(bool programPage) { (void)programPage; } void BACKLIGHT_FlashEnd(void) {}
 void SpiFlashInfoInit(void) {}
 int32_t SpiFlashGetInfo(SPI_FLASH_INFO *i) { i->Capacity = sizeof flash; return 0; }
 int32_t SpiFlashRead(uint32_t a, uint8_t *p, uint32_t n) { memcpy(p, flash + a, n); return 0; }
@@ -72,14 +73,14 @@ int main(int argc, char **argv)
 
         /* The place of each sector: directory, config M, calibration, logo. When it is
          * not blank: the next app page that is */
-        static const uint16_t place[14] = { 0x0B0, 0x164, 0x165, 0x166, 0x167, 0x168, 0x169, 0x16A,
-                                            0x16B, 0x16C, 0x16D, 0x16E, 0x0B1, 0x0B2 };
+        static const uint16_t place[14] = { 0x0B0, 0x159, 0x15A, 0x15B, 0x15C, 0x15D, 0x15E, 0x15F,
+                                            0x160, 0x161, 0x162, 0x163, 0x0B1, 0x0B2 };
         bool blank[SECTORS];
         for (uint32_t s = 0; s < SECTORS; s++) {
             blank[s] = true;
             for (int i = 0; i < 4096; i++) blank[s] &= flash[s * 4096 + i] == 0xFF;
         }
-        uint32_t page = 0x19B;
+        uint32_t page = 0x17A;
         int      moved_out = 0;
         for (; count < 14; count++) {
             if (blank[place[count]]) { want[count] = place[count]; continue; }
@@ -116,7 +117,7 @@ int main(int argc, char **argv)
             CHECK(!memcmp(data, "TK11 layout test", 16));
         }
 
-        /* A directory left by an older build, anywhere it could be: still found */
+        /* A directory anywhere it could be: still found */
         const uint32_t moved = 0x0C9 + random() % (0x1FC - 0x0C9);
         bool clash = false;
         for (int i = 0; i < 14; i++) clash |= want[i] == moved;

@@ -22,6 +22,9 @@ line, for example `-DENABLE_SPECTRUM=OFF`. Turning on one that is not ported sto
 says so. The build also fails if the header the bootloader reads is not as expected
 (`cmake/check_image.py`).
 
+The image can take up to 188 KB. It carries its fonts, icons and texts: unlike on the UV-K1, there is no asset
+pack beside it.
+
 The file has the same name as for the other radios: `flash.py` refuses their images, but
 do not give this one to the tools of the other radios.
 
@@ -39,6 +42,10 @@ The command is the same for all radios: `flash.py`, which does the work, reads t
 the bootloader, then sends the image as it is to a 6.x one, or encrypted to a 5.x one. The chip
 of the 5.x radios decrypts the program as it reads it, and a plain image leaves them on a black
 screen. For the same reason, never copy a 6.x bootloader into them.
+
+A build of Fusion says which [flash layout](#flash-layout) it uses. `flash.py` and the slot tool refuse one with
+another layout than this version of the project: it would take the slots, configs and apps for something else.
+With a 6.x bootloader, `--raw` sends it all the same.
 
 If an answer of the radio gets lost, the writing starts again from the first block, three times
 at most. The bootloader is never written: a radio that was interrupted can always be flashed again.
@@ -125,13 +132,34 @@ To put it back, for example before going back to the original firmware:
 tk11/flash/.venv/bin/python tk11/tools/free_sector.py -p /dev/cu.usbserial-XXXX 0x156000 --restore tk11/archive/dumps/tk11-sector-156000-<date>.bin
 ```
 
-The serial commands behind it (`0x073A` and `0x073C`) refuse any other sector, except `0x0A2000`, which holds 77
-bytes of unknown use. What the original firmware does without its logo was not tried.
+What the original firmware does without its logo was not tried. The other sector is `0x0A2000`, which holds 77 bytes
+of unknown use.
+
+### After another flash layout
+
+The zones of the slots, configs and apps moved while this port was being written, before any release. On a radio that
+had an earlier build, what it left is in the way. UV Studio clears it by itself, without a question, the next time a
+slot is written or an app is installed, and restarts the radio, which then makes slot M and brings its settings to their
+place. The channels and settings of config M are kept, those of the other configs are not.
+
+Without UV Studio, `free_sector.py --all` does the same: it lists what is in the way, asks, saves it to
+`tk11/archive/dumps/`, then erases it. Then switch the radio off and on, and install the slots and the apps again.
+
+```bash
+tk11/flash/.venv/bin/python tk11/tools/free_sector.py -p /dev/cu.usbserial-XXXX --all
+```
+
+`--no-copy` skips the copy. The logo of the original firmware, in the place of slot 2, goes too: it is always saved in a
+file of its own, which `--restore` can put back (see above). Fusion itself erases nothing on its own, and
+`install_app.py` refuses to remove or replace an app from before: its list of pages now points to something else.
+
+The serial commands behind the tool (`0x073A` and `0x073C`) refuse any sector outside the zones of Fusion but
+`0x0A2000`, and any that holds its settings, or a slot or config in use.
 
 ## Slots: several firmwares in the radio
 
-As on the UV-K1, the radio holds up to five firmwares: slot M, the one that was flashed over the
-cable, and slots 1 to 4. It works on real radios with a 6.x and a 5.x bootloader (see Checks).
+The radio holds up to three firmwares: slot M, the one that was flashed over the
+cable, and slots 1 and 2. The UV-K1 has five, of 128 KB: here they are fewer and larger, 192 KB each. It works on real radios with a 6.x and a 5.x bootloader (see Checks).
 
 **The first start** after each update over the cable shows `Init Main` while the radio copies the
 program into slot M. Leave it on until the main screen appears.
@@ -143,7 +171,7 @@ runs. The tool finds the port alone; `-p` chooses one:
 tk11/flash/.venv/bin/python tk11/tools/slots.py --install 1 build/Fusion/f4hwn.fusion.bin
 ```
 
-Without any option, it shows the slots and the config in use. `--empty 1` empties a slot, and
+Without any option, it shows the slots and the config in use. `--empty 1` empties a slot, unless it is the one that runs, and
 `--name` changes the name that the radio shows.
 
 **Start a slot**: switch the radio off, hold MENU while switching it on, choose with UP and DOWN,
@@ -156,18 +184,19 @@ restarts at once, with the config of that slot. EXIT leaves the list without cha
   while switching it on, and flash it again over the cable. Channels, settings and slots are not lost.
 - Only a program for the TK11 can go in a slot: those of the UV-K1 are refused. One without multiboot
   is refused too, because only the cable would bring another one back; `--one-way` accepts it.
-- On a radio that still has the logo of the original firmware, slot 4 is refused until its sector is free
+- On a radio that still has the logo of the original firmware, slot 2 is refused until its sector is free
   (see above).
 
 ## Configs: several sets of channels and settings
 
-There are five as well: config M and configs 1 to 4, each with its own 1024 channels, lists, VFOs and
+There are three as well: config M and configs 1 and 2, each with its own 1024 channels, lists, VFOs and
 settings. The calibration and the start-up logo are shared.
 
 - A slot starts with the config of the same number. A config that was never used starts with the
   values of a reset.
-- In the menu *Channels*, **SetCfg** changes the config at once, without a restart, and **CpyCfg** copies
-  the one in use onto another. The top of the screen shows `CM`, `C1`...
+- In the menu *Channels*, **SetCfg** changes the config at once, without a restart. The top of the screen
+  shows `CM`, `C1`... Builds with `-DENABLE_FEAT_F4HWN_CPY_CFG=ON` also offer **CpyCfg** to copy
+  the active config to another bank.
 - `slots.py --reset-config 1` makes a config blank again.
 - CHIRP reads and writes the config in use.
 
@@ -182,9 +211,9 @@ The original app notes refer to UV-K1 hardware and test fixtures. The TK11
 tests are in [tk11/archive/tests](tk11/archive/tests/).
 
 ```bash
-./compile-app.sh                # 22 apps for the default Fusion preset
+./compile-app.sh                # 23 apps for the default Fusion preset
 ./compile-app.sh aprs pocsagrx  # or choose one or more by folder name
-./compile-app.sh fm             # optional, requires ENABLE_FMRADIO=ON
+./compile-app.sh fm spectrum    # just BroadcastFM.app and Spectrum.app
 ```
 
 The output goes to `build/Apps/`. `./compile-app.sh All` selects the same apps
@@ -192,9 +221,8 @@ as a build without arguments. The script works in a temporary directory.
 The single [APRS](App/apps/aprs/) target includes RX, TX, messages, the editor
 and the digipeater. Its only output is `APRS.app`.
 
-**Choose which apps to install.** The 22 apps together take 97 pages.
-The TK11 has 96 pages of 4 KiB. Bad Apple takes 47 pages. The other 21 apps
-together take 50 pages. Switch the radio on normally
+**Install them.** The 23 apps together take 99 pages of 4 KB, 47 of them for Bad Apple.
+The TK11 has 129 pages, so they all fit. Switch the radio on normally
 and install the files you want from the main screen.
 
 ```bash
@@ -210,6 +238,22 @@ tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX 
 On the radio, F then 7 opens the Apps menu, MENU starts the app, EXIT leaves it. Installing an
 app again replaces it, and keeps its settings and its place in the menu.
 
+Fusion reads the shortcuts in the installed app headers. They follow the app
+when it moves to another slot. A missing app leaves its shortcut unavailable.
+
+| From the main screen | Install | Shortcut |
+| --- | --- | --- |
+| Broadcast FM | `BroadcastFM.app` | F then 0, or hold 0. A short press on 0 still enters a digit. |
+| Spectrum | `Spectrum.app` | F then 5. Holding 5 keeps the scan-list function. |
+
+The Fusion preset includes the FM driver (`ENABLE_FMRADIO=ON`). Both user
+interfaces run as apps (`ENABLE_FMRADIO_EMBEDDED=OFF`, `ENABLE_SPECTRUM=OFF`).
+Building the apps does not install them. To install both in one go, run
+
+```bash
+tk11/flash/.venv/bin/python tk11/tools/install_app.py -p /dev/cu.usbserial-XXXX build/Apps/BroadcastFM.app build/Apps/Spectrum.app
+```
+
 | Included targets | TK11 support |
 | --- | --- |
 | `aprs`, `pocsagrx` | APRS and POCSAG at 1200 baud have received frames on a TK11. |
@@ -217,7 +261,7 @@ app again replaces it, and keeps its settings and its place in the menu.
 | `geonav`, `qrmap` | Open GeoNav from a position in APRS. QR Map requires a sender that supplies its position format. None of the included apps currently does that. |
 | `beam`, `beacon`, `tonecall` | Can transmit. Only tested in the simulator. |
 | `badapple`, `breakout`, `cube3d`, `minesweeper`, `plasma`, `rapidroll`, `resistor`, `snake`, `sokoban`, `spaceimpact`, `tetris` | Games, demos and tools. |
-| `fm` | Build separately for a firmware compiled with `./compile-firmware.sh Fusion -DENABLE_FMRADIO=ON`. |
+| `fm` | Broadcast FM with 48 presets. A failed transfer to the FM receiver no longer counts as a station during a scan. |
 
 ### Other UV-K1 apps
 
@@ -225,30 +269,52 @@ The following UV-K1 v8.0.0 apps have known limitations on the TK11.
 
 - **12 open but receive silence.** They need the received audio.
   ACARS RX, AF Scope, AF Spectro, AIS RX, ATIS RX, DSC RX, Sig Finder and
-  the five Sonde apps. The tool says so when it installs them.
+  the five Sonde apps listed below. The installer warns about each of them.
 - **Two lack a dependency.** RF Log needs the resident RX/TX log. CW Mem Edit needs CW Mem.
 - **13 are refused**, with the reason. CW Keyer, CW Mem, CW Trainer, CW USB, EPIRB 406,
   Hell Maze and Scan 406 use the registers of the UV-K1's chip. AirCopy, FlashMap, KISS TNC,
   PMR446, SSTV and SystemInfo need a function that this port does not offer.
 
-On the UV-K1, all these decoders work on the received audio, which the microcontroller samples on
-its pin PA4. On the TK11, the known notes only show that audio going from the radio chips to the
-amplifier of the speaker, not to a pin of the AP8048. Until such a pin is found, or added with a
-wire, none of them can decode anything that way.
+### Radiosondes and received audio
+
+**Sonde, Sonde M10, Sonde M20, Sonde MRZ and Sonde RS41 cannot decode live
+telemetry with this port.** The UV-K1 apps expect a stream of received audio.
+On the TK11, [`af_capture_sample()`](App/apps/app_overlay.c) returns a constant
+2048 (the midpoint of a 12-bit sample) to these apps. Opening an app, hearing
+a signal or seeing a strong RSSI tells you nothing about the samples it receives.
+
+No input on the AP8048 has been verified to carry demodulated RX audio. Microphone
+samples cannot establish that such an input exists. A software-only solution
+remains unproven. APRS uses the radio modem directly. The POCSAG adapter below
+reconstructs a specific 1200-baud bit stream, so it cannot supply general RX audio.
+
+For each sonde type, first demonstrate a usable sample stream or a compatible
+modem mode on the TK11. Then compare several complete frames with a reference
+decoder on the same signal, checking the frame integrity, identifier and position.
+Until then, treat the app as a UI test only.
 
 ### Decoders
 
 **POCSAG RX at 1200 baud** uses the same `POCSAGRX.app` 1.0 as on the
 UV-K1 and UV-K10 Pro. Tune the selected VFO in FM wide, then
 open the app. It has exclusive use of the BK4829 modem until EXIT. Background APRS
-pauses during the app and resumes afterwards if enabled.
+pauses during the app and resumes afterwards if enabled. APRS restores both tone
+registers and AFC before handing over the modem. POCSAG now starts the modem
+once, when the app begins listening after setting up the audio path and waiting
+50 ms. This sequence needs testing on a TK11. A previous build sometimes showed
+no sync even with an audible signal, including when booting directly into the app.
+The [optional diagnostic build](tk11/archive/README.md#pocsag-reception-test)
+can compare hardware and software sync on the same frequency.
 
-The TK11 supplies two levels at the app's sample rate from received FSK bits.
-It buffers one batch to identify polarity, adding about half a second of delay.
+The TK11 buffers one batch to identify polarity, adding about half a second of delay.
+It supplies eight samples per bit to POCSAG RX 1.0. While capture is open, this
+app's sample clock pauses for the keyboard and display so the decoder keeps every
+buffered bit. Radio acquisition and the millisecond clock continue during the pause.
 The app still decodes the messages and keeps its history. Its preamble indicator
 reflects the reconstructed 1200-baud stream after hardware sync. It cannot detect
 other rates or receive 512 baud on this path. The [ARM test](tk11/archive/tests/test_pocsag.py)
-runs the unchanged binary with simulated modem data. Reception has also been confirmed on a TK11.
+runs the unchanged binary with simulated modem data. The revised playback timing has
+been tested in simulation and still needs verification on a TK11.
 
 **APRS is received another way,** with the data modem inside the radio chip. `Fusion` listens on
 the channel of the main screen when the menu AprsRx is on, and the APRS app of the UV-K1 shows the
@@ -256,11 +322,16 @@ frames, the last ones even after a power cut. AprsRx keeps the radio out of batt
 settings of the modem come from a [trial app](tk11/archive/apps/aprstest/). **It receives on a real
 radio** with the APRS app open; weak signals were not compared with another radio.
 
-**On the main screen, about two frames out of three** were decoded and counted with AprsRx on (one tester,
-2026-12-29). Why is not known yet. [Recorded on a radio](tk11/archive/apps/aprsraw/) by a small app, the bits of the
-modem are right in nine frames out of ten; the tenth was read too late, after the program had looked away. Whether
-`Fusion` looks away that long on its main screen was not measured. A first correction made it worse on the radio, and was
-withdrawn. K5Viewer on the cable stops the program for up to 0.3 s, which can lose a frame.
+**On the main screen,** one tester decoded about two frames out of three with AprsRx on
+(2026-12-29). On a fixed FM channel without a receive tone or code, the squelch now switches the
+speaker while the modem keeps running. This prevents a brief squelch closure from resetting the
+receiver in the middle of a frame. In simulation, all nine [recorded frames](tk11/archive/apps/aprsraw/)
+survived a 30 ms closure during each frame. Fusion also filters masked tail flags
+that arrive alongside modem data and keeps the receiver awake while AprsRx is
+enabled, including when reception resumes after an app. Intermittent silent
+receptions on the main screen are still under investigation.
+Scanning, dual watch and channels with a receive code retain their usual radio setup.
+K5Viewer over the cable can still stall the main loop for up to 0.3 s.
 
 **With AprsRx on, the frames are heard as they come in.** The modem disturbs one of the three measures of the squelch,
 the glitches: the frames were decoded, but the speaker stayed closed
@@ -288,6 +359,9 @@ turn on *Help > Developer Mode*, load it with *File > Load Module*, then choose
 *Quansheng*, *TK11 (F4HWN Fusion)*, with the radio switched on normally. It needs this build
 or a later one, which tells CHIRP that the radio is a TK11.
 
+For memories between 630 and 840 MHz, use the TK11 driver with a continuous
+RX range. Older copies reject those frequencies before upload.
+
 It holds the 1024 channels, the VFOs and the settings, but not the calibration, which stays
 in the radio. Do not use the driver of the UV-K1: it would accept a TK11, and show
 functions that this port does not have.
@@ -295,9 +369,11 @@ functions that this port does not have.
 ## What works differently from the UV-K1
 
 - **Limited transmission.** 136 to 174 and 400 to 470 MHz: see [Transmitting](#transmitting).
-- **0.15 to 1300 MHz.** Below 18 MHz the second receiver chip serves as the local
-  oscillator of the up-converter. Each band has its filter, set as the original
-  firmware does ([details](tk11/docs/tk11-transmit.md#band-switches-reg_33-of-the-two-chips)).
+- **Wide RX from 0.15 to 1300 MHz.** The keypad now accepts 630 to 840 MHz.
+  The second chip provides the local oscillator below 18 MHz and from 580 MHz
+  up to, but excluding, 760 MHz. Reception is direct again at 760 MHz.
+  The [UHF conversion plan](tk11/docs/tk11-factory-data.md#uhf-reception)
+  has been checked in simulation. Sensitivity and image rejection need testing on a radio.
 - **One receiver.** Dual watch alternates between the VFOs, as on the UV-K1.
 - **Keys.** `V/M`, `A/B` and `BAND` are shortcuts for F+3, F+2 and F+1. LEFT and
   RIGHT stand for UP and DOWN.
@@ -311,18 +387,21 @@ functions that this port does not have.
   UV-K1: it blinks while the radio sleeps.
 - **Light of the keys.** The six white LEDs under the keypad follow the light of the screen: the original firmware
   drives no pin for them alone. They stayed dark while this port limited that output to 8 mA.
-- **Dimmed light.** No pulse generator of the processor reaches that pin: the program dims the light itself. It
-  flickered whenever something held it up (one tester, 2026-12-29). It now makes up for the time lost, and stays at full brightness while
-  slot M or a configuration is copied. Steady on a real radio since.
+- **Dimmed light.** No hardware pulse generator reaches A12, so the firmware dims the light in software.
+  TIMER1 can update A12 between register reads when TIMER0 collects a batch of modem data.
+  Saving the channel can still interrupt the pulses even when no sector needs erasing
+  (see [Settings storage](#settings-storage)). For a short page write, the firmware now applies part of the
+  correction in advance, measures the pause with TIMER1 and adjusts the next pulses. This has been tested
+  in simulation only. During an erase the light stays off unless it is near full brightness. It stays at
+  full brightness while slot M or a configuration is copied, and while a slot is erased: one sector after the
+  other, the screen would blink.
 - **One battery.** BatTyp only offers `2500 TK11`: 7.4 V, 2500 mAh, 8.4 V charged. The percentage follows a typical curve
   for this kind of battery, not one measured on a TK11. The battery is low below 6.80 V, as with the original firmware;
   below 6.40 V the radio stops transmitting, then goes to sleep. BatCal corrects the voltage shown.
 - **Default calibration** of the S-meter.
 - **Overlay apps**, but not all of them (see above).
-- **No firmware assets**, because they are of no use here. On the UV-K1, they move fonts and texts out of the
-  118 KB flash of the microcontroller, into the external one. The TK11 has a single flash memory, and runs the
-  program from it: they would only take about 5.6 KB out of the program. Its limit of 112 KB comes from the
-  size of the slots, not from the chip.
+- **No asset packs.** On the UV-K1, fonts, icons, menu labels and QR codes had to leave the small flash of the microcontroller.
+  Here the program runs from the large one: they stay in it.
 - **Left out:** SetFnt, USB, AirCopy, RX/TX log, voice, VOX, NOAA,
   DTMF calling, 1750 Hz.
 
@@ -332,7 +411,7 @@ The 2 MB flash memory is shared with the program and the data of the original
 firmware. On its first start the firmware takes 14 sectors of 4 KB, each at its place in
 the layout below, or in a page of the overlay apps when that place is not blank.
 Apart from the apps, the slots and the configs, it only ever writes there, unless a computer asks to free
-an isolated sector (see above). A slot or a config is only used if its place is entirely blank. Settings that an earlier build left elsewhere are moved to
+a sector (see above). A slot or a config is only used if its place is entirely blank. Settings that an earlier build left elsewhere are moved to
 their place at the first start of this one: each sector is copied and checked before the old
 one is erased, so that a power cut never loses them. That is a one-way trip: an earlier build
 flashed afterwards starts with blank settings. The channels, settings and calibration of the original
@@ -340,43 +419,56 @@ firmware (from `0x080000` to `0x0A0FFF`) are never modified. Only its squelch, b
 plan and one HF setting are used. Without enough blank sectors the radio shows
 `NO FLASH SPACE` and forgets its settings when switched off.
 
+The VFOs and the settings change all the time, sometimes with a single key. Their two sectors hold 512 bytes of content, then a log:
+each change is added to it, and the sector is only erased, and written again, once the log is full, about every 200 changes. The
+radio no longer stops for that at each key, and the flash wears less. CHIRP and the tools on the serial port see no
+difference. An earlier build does not know this log: flashed afterwards, or started from another slot, it shows the VFOs and settings
+as they were at the last full rewrite. If it changes some, they are the ones that count from then on.
+
+Each log page is written and verified with the new records marked as pending.
+A second program operation commits them. This protects against a partial write
+changing an unrelated VFO setting. A power cut can still lose the last change
+or interrupt a full sector erase. The extra write time needs measuring on hardware.
+
 ## Flash layout
 
-It follows the [map of the UV-K1](https://armel.github.io/flash-map/). The reserved zones are for
-functions that are not ported yet, except the one of the assets: it is kept, but nothing is planned for it.
+It follows the [map of the UV-K1](https://armel.github.io/flash-map/), with fewer slots and configs, and more room
+for the program and the apps. The workspace and RX/TX log remain reserved.
 The addresses are in [`App/driver/flash_layout.h`](App/driver/flash_layout.h).
 
 | Addresses | Use | Size |
 | --- | --- | --- |
 | `0x000000`-`0x007FFF` | Bootloader | 32 KB |
-| `0x008000`-`0x023FFF` | Running firmware | 112 KB |
-| `0x024000`-`0x07FFFF` | Unused: erased by every update | 368 KB |
+| `0x008000`-`0x036FFF` | Running firmware | 188 KB |
+| `0x037000`-`0x07FFFF` | Unused: erased by every update | 292 KB |
 | `0x080000`-`0x0A0FFF` | Original firmware: channels, settings, calibration | 132 KB |
 | `0x0A1000`-`0x0AFFFF` | Left alone, next to the factory data | 60 KB |
 | `0x0B0000`-`0x0B0FFF` | Directory of the settings | 4 KB |
 | `0x0B1000`-`0x0B2FFF` | Calibration and logo of Fusion | 8 KB |
 | `0x0B3000`-`0x0B4FFF` | Multiboot state: the slot that runs, the config in use | 8 KB |
-| `0x0B5000`-`0x0B5FFF` | *Reserved:* workspace for transactions | 4 KB |
-| `0x0B6000`-`0x0C4FFF` | *Reserved:* assets of slots M, 1, 2, 3, 4 | 5 × 12 KB |
+| `0x0B5000`-`0x0BCFFF` | *Reserved:* RX/TX log | 32 KB |
+| `0x0BD000`-`0x0BEFFF` | APRS log: the last frames received | 8 KB |
+| `0x0BF000`-`0x0BFFFF` | *Reserved:* workspace for transactions | 4 KB |
+| `0x0C0000`-`0x0C4FFF` | Free | 20 KB |
 | `0x0C5000`-`0x0C8FFF` | Original firmware: sound | 16 KB |
-| `0x0C9000`-`0x0D0FFF` | *Reserved:* RX/TX log | 32 KB |
-| `0x0D1000`-`0x0D2FFF` | APRS log: the last frames received | 8 KB |
-| `0x0D3000`-`0x163FFF` | Slots M, 1, 2, 3, 4 | 5 × 116 KB |
-| `0x164000`-`0x19AFFF` | Configs M, 1, 2, 3, 4 | 5 × 44 KB |
-| `0x19B000`-`0x1FAFFF` | Overlay apps, 96 pages of 4 KB | 384 KB |
+| `0x0C9000`-`0x158FFF` | Slots M, 1, 2 | 3 × 192 KB |
+| `0x159000`-`0x179FFF` | Configs M, 1, 2 | 3 × 44 KB |
+| `0x17A000`-`0x1FAFFF` | Overlay apps, 129 pages of 4 KB | 516 KB |
 | `0x1FB000`-`0x1FBFFF` | Journal of the overlay apps: which one to come back to | 4 KB |
 | `0x1FC000`-`0x1FFFFF` | Settings of other firmware, and a sector of the bootloader | 16 KB |
 
-M is the main firmware, or the main config. On a radio first started with an earlier build,
-the settings sit right after the directory, at `0x0B1000`-`0x0BDFFF`, until this one moves
-them.
+M is the main firmware, or the main config. A slot is a header of 4 KB, then the image. When a zone moves, the layout gets
+another number (`LAYOUT_VERSION`, 2 today): it is in the image, the radio gives it over the cable, and the tools
+refuse to work with another one. On a radio first started with an earlier build, the settings stay where they were until
+this one can move them (see [After another flash layout](#after-another-flash-layout)).
 
-The logo of the original firmware, at `0x156000`, is inside slot 4: free that sector (see
-above) before using the slot.
+The logo of the original firmware, at `0x156000`, is inside slot 2. UV Studio
+frees its sector when it writes this slot, and puts the logo back with its factory restore. Without UV Studio, free it
+first (see above).
 
 The bootloader erases everything from `0x008000` to `0x07FFFF` at the start of an
 update, even for a small image: nothing that must last can go there. The linker script
-limits the firmware to 112 KB, so that it always fits in a slot. The reasons behind the
+limits the firmware to 188 KB, so that it always fits in a slot. The reasons behind the
 other choices are in the header file, and on the [memory page](tk11/docs/tk11-memory.html).
 
 ## Transmitting
@@ -416,9 +508,13 @@ When it refuses, the screen says why:
 | `TX BAND` | The frequency, or that of the channel with its offset, is out of the two bands |
 | `TX CALIB` | No sound factory calibration for this band |
 | `TX F LOCK` | Forbidden by the menu `F Lock`, and `TXLock` is on |
-| `TX CABLE` | A program is talking to the radio through the cable: wait 6 seconds |
+| `TX CABLE` | Wait for the six-second configuration timeout, then release PTT before pressing it again. |
 | `TX NOT FM` | The mode is not FM |
 | `TX DISABLE` | This firmware only receives, like `Custom` (option `ENABLE_RX_ONLY`) |
+
+Serial bursts also inhibit manual PTT for about 200 ms after the last byte.
+Release PTT after the traffic stops. A steady low level without recognisable data
+can still look like a button press. See the [PTT checks](tk11/docs/tk11-transmit.md#ptt-and-the-serial-port).
 
 On a radio in channel mode, digits choose a channel: go to frequency mode (F+3, or `V/M`) before typing 145500.
 
@@ -431,10 +527,13 @@ second radio to listen. Stop if the radio gets hot. For a radio that only receiv
 
 ## Checks
 
+**The present flash layout (3 slots, 3 configs, 188 KB for the program, 129 app pages) has not run on a real radio yet.**
+What follows was tried with the one before: 5 slots, 5 configs, 112 KB and 96 app pages.
+
 On a real TK11 with a 6.x bootloader, these work: flashing, start-up, the serial
 protocol, the backup of the factory data, the memory map, the copy of the whole
 flash, freeing the sector of the logo, the squelch with the factory thresholds,
-judged by ear, the build with the current flash layout, and the CHIRP driver.
+judged by ear, the settings at their place, and the CHIRP driver.
 Installing Snake and Tetris, then playing them, works on a real TK11 too. No other app
 was reported, nor a crash of an app.
 
@@ -470,12 +569,13 @@ been tried on a radio yet.
 
 The flash layout was first checked on a computer: the zones against the copy of a real
 flash, the choice of the sectors on 1200 made-up ones, and the move of the settings on
-that copy and on 8000 made-up radios, with a power cut at every write. Power cuts and
+that copy and on 8000 made-up radios, with a power cut at every write. `test_layout.py` also exercises the settings
+log on 2400 simulated radios, including a cut between the two writes. Power cuts and
 occupied places were not tried on a radio: copy the whole flash (see above) before flashing.
 
 The overlay apps were tested on a simulated TK11: the whole firmware, compiled for a computer
-that runs ARM code, with a made-up flash, screen, keypad and cable. The 22 default apps open there, take keys
-and leave without a crash.
+that runs ARM code, with a made-up flash, screen, keypad and cable. The 23 default apps open there, take keys
+and leave without a crash. Shortcut tests cover missing apps and changes of slot.
 Three apps made to crash, power cuts, a noisy line and
 pages already in use were tried as well. The simulator catches the crash its own way: the
 code that does it on the real chip has not been tried.

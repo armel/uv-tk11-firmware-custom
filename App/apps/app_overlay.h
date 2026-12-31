@@ -40,7 +40,7 @@
  * security sandbox all the same: an app is trusted native code, with full access to the
  * memory and the peripherals. Only install apps you trust.
  *
- * App pool: 96 pages of 4 KiB, page n at LAYOUT_APP_POOL_BASE + n * 4 KiB
+ * App pool: 129 pages of 4 KiB, page n at LAYOUT_APP_POOL_BASE + n * 4 KiB
  * (driver/flash_layout.h). A page that holds settings of the firmware, which happens
  * when their own place was not free, is never used, nor written:
  * PY25Q16_PoolIsOurs().
@@ -108,8 +108,8 @@
  * Literal values so that tk11/tools/install_app.py can parse them; checked against
  * the flash layout by static asserts in app_overlay.c. */
 #define APP_SECTOR_SIZE     0x00001000u   /* page = erase granularity              */
-#define APP_POOL_BASE       0x0019B000u   /* page 0                                */
-#define APP_POOL_PAGES      96u           /* 384 KiB                               */
+#define APP_POOL_BASE       0x0017A000u   /* page 0                                */
+#define APP_POOL_PAGES      129u          /* 516 KiB                               */
 #define APP_SLOT_COUNT      96u           /* header pages 0..95                    */
 #define APP_CODE_OFFSET     0x00001000u   /* logical: the code starts at sector 1  */
 #define APP_MAP_OFFSET      0x00000064u   /* page map, in the header page          */

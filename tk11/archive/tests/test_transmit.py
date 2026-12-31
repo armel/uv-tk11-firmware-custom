@@ -26,7 +26,8 @@ F_LOCK, F_LOCK_CE, F_LOCK_ALL, F_LOCK_NONE = 0xA150, 3, 9, 10      # by default 
 TIME_OUT = 0xA002                   # 5 s each
 CALIBRATION = {"136-174": 0xA02A0, "400-470": 0xA02D0}
 ALLOWED = (137, 145.5, 146, 155, 173.9875, 400, 433.5, 435, 446, 469.9875)
-REFUSED = (27, 50, 100, 120, 135.9875, 174, 174.0125, 222, 300, 350, 399.9875, 470, 470.0125, 500, 600, 868, 950)
+CONVERTED = {580: 450, 600: 450, 630: 500, 650: 500, 680: 550, 700: 550, 730: 570, 750: 570}
+REFUSED = (27, 50, 100, 120, 135.9875, 174, 174.0125, 222, 300, 350, 399.9875, 470, 470.0125, 500, *CONVERTED, 760, 800, 839, 868, 950)
 AIR = {0x24: 0xFFFF, 0x30: 0xFFFF, 0x36: 0xFFFF, 0x37: 0xFFFF, 0x38: 0xFFFF, 0x39: 0xFFFF, 0x43: 0xFFFF, 0x47: 0xFFFF, 0x50: 0xFFFF,
        0x51: 0xFFFF, 0x52: 0xFFFF, 0x1F: 0xFFFF, 0x7D: 0xFFE0}      # the low bits of REG_7D are the gain of the microphone, a menu
 LEVELS = ("LOW 5", "MID", "HIGH")   # of the menu Power: the low, medium and high power of the official firmware
@@ -42,6 +43,7 @@ def check(what: str, right, detail="") -> None:
 
 
 def setting(flash: bytes, address: int, value: int) -> bytes:
+    flash = common.settled(flash)
     at = directory(flash)[1][1 + address // 4096] * 4096 + address % 4096
     return flash[:at] + bytes([value]) + flash[at + 1:]
 
@@ -79,13 +81,13 @@ def on_air(run: Run) -> list:
             (register == 0x33 and value & 0x20 or register == 0x30 and value & 8 or register == 0x36 and value & 0xFFC0)]
 
 
-def tuned(run: Run) -> list:
+def tuned(run: Run, receiver: int = 0) -> list:
     """(time, MHz) each time the frequency changes."""
     low, found = 0, []
     for time, chip, register, value in writes(run):
-        if chip == 0 and register == 0x38:
+        if chip == receiver and register == 0x38:
             low = value
-        elif chip == 0 and register == 0x39:
+        elif chip == receiver and register == 0x39:
             found.append((time, (value << 16 | low) / 1e5))
     return found
 
@@ -163,12 +165,22 @@ settled = [pin for pin in pins if pin[0] > 100]
 check("the sound of the processor stays cut from the microphone: pin C12 driven low from the start, as the official firmware",
       on_air(run) and pins and pins[-1][1:] == (1, 0) and not settled, pins)
 
+for one_push in (0, 1):
+    start = setting(flash, 0xA15F, one_push)
+    events = [(PTT, "burst"), (PTT, "key", "PTT", 1400), (PTT + 2000, "break"),
+              (PTT + 2000, "key", "PTT", 500), (PTT + 3000, "burst"), (PTT + 3900, "off")]
+    sent = on_air(Run(fusion, start, events, f"serial-{one_push}", BUS="1"))
+    check(f"PTT mode {one_push}: serial burst inhibits a held PTT until release, an isolated break allows a new press",
+          sent and PTT + 2000 <= sent[0][0] < PTT + 2200, sent[:3])
+
 high = POWERS[5]
 unlocked = setting(high, F_LOCK, F_LOCK_NONE)
 for what, start in (("", high), (", all the frequencies unlocked in the menu", unlocked)):
     runs = all_of(lambda mhz: press(fusion, start, mhz, f"refused-{len(what)}-{mhz}"), REFUSED)
     check(f"{len(REFUSED)} other frequencies refused at high power{what}", not any(map(on_air, runs)), [m for m, r in zip(REFUSED, runs) if on_air(r)])
-    missed = [mhz for mhz, run in zip(REFUSED, runs) if mhz not in [f for _, f in tuned(run)]]
+    missed = [mhz for mhz, run in zip(REFUSED, runs)
+              if mhz - CONVERTED.get(mhz, 0) not in [f for _, f in tuned(run)]
+              or mhz in CONVERTED and CONVERTED[mhz] not in [f for _, f in tuned(run, 1)]]
     check("  and the radio was on each of them", not missed, missed)
 check("136.5 MHz refused by the default plan of F Lock, sent with everything unlocked",
       [bool(on_air(press(fusion, start, 136.5, f"edge-{n}"))) for n, start in enumerate((high, unlocked))] == [False, True])
@@ -177,7 +189,8 @@ check("136.5 MHz refused by the default plan of F Lock, sent with everything unl
 def without_tx_lock(work: Path, flash: bytes, mhz: float) -> bytes:
     """TXLock off for this frequency: typed first, so that the radio saves it, then changed in its record."""
     digits = f"{round(mhz * 1000):06d}"
-    saved = bytearray(Run(work, flash, [*((3200 + 400 * i, "key", digit) for i, digit in enumerate(digits)), (9000, "off")], f"no-lock-{mhz}").flash)
+    run = Run(work, flash, [*((3200 + 400 * i, "key", digit) for i, digit in enumerate(digits)), (9000, "off")], f"no-lock-{mhz}")
+    saved = bytearray(common.settled(run.flash))  # VFO edits may span several log entries
     record, found, at = round(mhz * 1e5).to_bytes(4, "little"), 0, -1
     while (at := saved.find(record, at + 1)) >= 0:
         if at > 0xB0000 and saved[at + 12] & 0x40 and saved[at + 13:at + 16] == b"\x00\x04\x00":
@@ -268,6 +281,9 @@ got = driver("tune 14550000 0", *KEY, "power 59 63", "write 54 65535", "write 51
 check("driver: nothing without the PTT", not any(sent for sent, _ in got), got)
 got = [driver(f"tune {round(mhz * 1e5)} 0", "grant 1 0", *KEY, "power 59 63", "write 54 65535", "write 51 65535") for mhz in REFUSED]
 check("driver: nothing out of the bands, even with the PTT", not any(sent for run in got for sent, _ in run), got)
+got = driver("tune 14550000 0", "grant 1 0", *KEY, "power 59 63", "tune 60000000 0", "grant 1 0", *KEY, "power 59 63")
+check("driver: moving from TX to 600 MHz cuts power and never keys the 150 MHz IF",
+      got[5][1] == (1, 1, 59) and all(state == (0, 0, 0) for _, state in got[6:]), got)
 got = driver("tune 14550000 0", "grant 1 0", *KEY, "power 59 63", "write 54 65535", "tune 17500000 0")
 check("driver: with both, it transmits, and the bias never goes above the high power of the factory", got[5][1] == (1, 1, 59) and got[6][1] == (1, 1, LIMIT), got)
 check("driver: tuned out of the band, everything is cut", got[7][1] == (0, 0, 0), got)

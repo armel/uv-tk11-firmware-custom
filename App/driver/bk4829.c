@@ -34,10 +34,9 @@
 //
 // Two chips share one clock and one data line and have their own chip select:
 //
-//   RX0  BK4829   the receiver this driver works with, 18 to 1300 MHz
-//   RX1  BK4819N  only used below 18 MHz, as the local oscillator of an
-//                 up-converter: it sends f + IF to the mixer and RX0, tuned to
-//                 the IF, receives the result. Asleep the rest of the time.
+//   RX0  BK4829   receives either the station or the intermediate frequency.
+//   RX1  BK4819N  local oscillator below 18 MHz and from 580 to 760 MHz.
+//                 Asleep elsewhere, with its filter switches still active.
 //
 // Every register that could key the power stage is filtered in
 // BK4819_WriteRegister(), whatever the application asks for. The filter only opens
@@ -75,13 +74,14 @@
 
 // Frequencies in 10 Hz units
 #define HF_UPPER_LIMIT      1800000u
+#define UHF_CONVERTER_MIN   58000000u
+#define UHF_CONVERTER_END   76000000u
 #define HF_IF_DEFAULT       2140000u    // 21.4 MHz
 #define HF_IF_ADDRESS       0x0A0340u   // factory value, in the calibration of the original firmware
 
 static uint32_t gHfIntermediate = HF_IF_DEFAULT;
-static uint32_t gHfOscillator;          // f + IF
-static bool     gHfActive;
-static bool     gHfOscillatorOn;
+static uint32_t gLocalOscillator;       // zero for direct reception, retained in sleep
+static bool     gOscillatorOn;
 
 // What the original firmware sets to receive with RX0, band by band
 typedef struct {
@@ -92,13 +92,13 @@ typedef struct {
 
 static const FrontEnd_t FrontEnds[] =
 {
-    {    180000u, RX0_5R_EN,                            RX1_RF_30EN | RX1_SW_MW },
-    {   1800000u, RX0_5R_EN,                            RX1_RF_30EN             },
-    {   7600000u, RX0_5R_EN,                            RX1_50RC                },
-    {  28000000u, RX0_5R_EN | RX0_RF_5VC | RX0_150_RF1, 0                       },
-    {  58000000u, RX0_5R_EN | RX0_RF_5UC | RX0_430_RF1, 0                       },
-    {  76000000u, RX0_5R_EN,                            RX1_600RC | RX1_800RC   },
-    { UINT32_MAX, RX0_5R_EN,                            RX1_800RC               },
+    {           180000u, RX0_5R_EN,                            RX1_RF_30EN | RX1_SW_MW },
+    {          1800000u, RX0_5R_EN,                            RX1_RF_30EN             },
+    {          7600000u, RX0_5R_EN,                            RX1_50RC                },
+    {         28000000u, RX0_5R_EN | RX0_RF_5VC | RX0_150_RF1, 0                       },
+    { UHF_CONVERTER_MIN, RX0_5R_EN | RX0_RF_5UC | RX0_430_RF1, 0                       },
+    { UHF_CONVERTER_END, RX0_5R_EN,                            RX1_600RC | RX1_800RC   },
+    {        UINT32_MAX, RX0_5R_EN,                            RX1_800RC               },
 };
 
 static uint32_t gFrontEndFrequency;     // the one the filters are set for
@@ -117,7 +117,8 @@ static uint32_t gTunedFrequency;        // as RX0 has it
 
 static bool CanTransmit(void)
 {
-    return gTransmitGranted && FACTORY_GetTxBiasMax(gTunedFrequency) > 0;
+    // A receive IF can be inside the calibrated VHF transmit band.
+    return gTransmitGranted && !gLocalOscillator && FACTORY_GetTxBiasMax(gTunedFrequency) > 0;
 }
 #else
 static inline bool CanTransmit(void)
@@ -287,7 +288,7 @@ static void RX1_Sleep(void)
     Bus_Write(RX1, BK4819_REG_36, 0x0000);
     Bus_Write(RX1, BK4819_REG_30, 0x0000);
     Bus_Write(RX1, BK4819_REG_37, 0x1D00);
-    gHfOscillatorOn = false;
+    gOscillatorOn = false;
 }
 
 static void RX1_Init(void)
@@ -306,11 +307,10 @@ static void RX1_SetFrequency(uint32_t Frequency)
 
 #define RX1_REG_30_OSCILLATOR 0xC1FAu
 
-// RX1 transmits into the mixer of the HF chain, not into the antenna: this is
-// the one place where its output stage is on.
+// RX1 feeds the converter mixer. Only enable its output stage here.
 static void RX1_StartOscillator(void)
 {
-    RX1_SetFrequency(gHfOscillator);
+    RX1_SetFrequency(gLocalOscillator);
     Bus_Write(RX1, BK4819_REG_47, 0x6042);
     Bus_Write(RX1, BK4819_REG_36, 0x0000);
     Bus_Write(RX1, BK4819_REG_7E, 0x303E);
@@ -319,12 +319,12 @@ static void RX1_StartOscillator(void)
     Bus_Write(RX1, BK4819_REG_30, 0x0000);
     Bus_Write(RX1, BK4819_REG_30, RX1_REG_30_OSCILLATOR);
     Bus_Write(RX1, BK4819_REG_36, 0xFFBF);
-    gHfOscillatorOn = true;
+    gOscillatorOn = true;
 }
 
 static void RX1_TuneOscillator(void)
 {
-    RX1_SetFrequency(gHfOscillator);
+    RX1_SetFrequency(gLocalOscillator);
 
     // The PLL only settles on a new frequency after a VCO calibration
     Bus_Write(RX1, BK4819_REG_30, RX1_REG_30_OSCILLATOR & ~REG_30_VCO_CALIB);
@@ -383,6 +383,7 @@ void BK4819_Init(void)
     uint32_t intermediate;
 
     Bus_Init();
+    gLocalOscillator = 0;
     RX1_Init();
 
     if (SpiFlashRead(HF_IF_ADDRESS, (uint8_t *)&intermediate, sizeof(intermediate)) == 0 &&
@@ -994,32 +995,52 @@ void BK4819_SetupPowerAmplifierWithGain(const uint8_t bias, const uint8_t gain)
     BK4819_WriteRegister(BK4819_REG_36, (bias << 8) | (enable << 7) | (gain & 0x3Fu));
 }
 
+// The four 50 MHz rows at 0x0A0358 are identical on the two radios.
+// Use the verified oscillators only. The last row extends to 780 MHz,
+// but the factory switches back to direct reception at 760 MHz.
+static uint32_t LocalOscillator(uint32_t frequency)
+{
+    static const uint32_t lo[] = {45000000u, 50000000u, 55000000u, 57000000u};
+    if (frequency < HF_UPPER_LIMIT)
+        return frequency + gHfIntermediate;
+    if (frequency >= UHF_CONVERTER_MIN && frequency < UHF_CONVERTER_END)
+        return lo[(frequency - UHF_CONVERTER_MIN) / 5000000u];
+    return 0;
+}
+
 void BK4819_SetFrequency(uint32_t Frequency)
 {
+    const uint32_t oscillator = LocalOscillator(Frequency);
+#ifndef ENABLE_RX_ONLY
+    // Remove power before moving either PLL onto a receive-only path.
+    if (oscillator)
+        BK4819_GrantTransmit(false);
+#endif
     gFrontEndFrequency = Frequency;
     UpdateFrontEnd();
 
-    if (Frequency < HF_UPPER_LIMIT)
+    const uint32_t previous = gLocalOscillator;
+    gLocalOscillator = oscillator;
+    if (oscillator)
     {
-        gHfOscillator = Frequency + gHfIntermediate;
+        if (!gOscillatorOn)
+            RX1_StartOscillator();
+        else if (oscillator != previous)
+            RX1_TuneOscillator();
 
-        if (gHfActive)
+        // For HF only the LO moves. In the UHF converter the LO stays
+        // fixed within a row and RX0 must follow every step.
+        if (Frequency < HF_UPPER_LIMIT)
         {
-            // RX0 is already on the IF: only the oscillator moves
-            if (gHfOscillatorOn)
-                RX1_TuneOscillator();
-            return;
+            if (previous && previous < HF_UPPER_LIMIT + gHfIntermediate)
+                return;
+            Frequency = gHfIntermediate;
         }
-
-        gHfActive = true;
-        RX1_StartOscillator();
-        Frequency = gHfIntermediate;
+        else
+            Frequency -= oscillator;
     }
-    else if (gHfActive)
-    {
-        gHfActive = false;
+    else if (gOscillatorOn)
         RX1_Sleep();
-    }
 
     BK4819_WriteRegister(BK4819_REG_38, (Frequency >>  0) & 0xFFFF);
     BK4819_WriteRegister(BK4819_REG_39, (Frequency >> 16) & 0xFFFF);
@@ -1152,7 +1173,7 @@ void BK4819_RX_TurnOn(void)
     // Enable  XTAL
     // Enable  Band Gap
     //
-    if (gHfActive && !gHfOscillatorOn)
+    if (gLocalOscillator && !gOscillatorOn)
         RX1_StartOscillator();
 
     BK4819_WriteRegister(BK4819_REG_37, 0x9F1F);  // 0001111100001111
@@ -1356,7 +1377,7 @@ void BK4819_ExitTxMute(void)
 
 void BK4819_Sleep(void)
 {
-    if (gHfOscillatorOn)
+    if (gOscillatorOn)
         RX1_Sleep();        // BK4819_RX_TurnOn() starts it again
 
     BK4819_WriteRegister(BK4819_REG_30, 0);

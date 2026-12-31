@@ -42,6 +42,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tk11/tools"))
 import code_key
 from backup_factory import crc16, xor
+from memory_map import LAYOUT_MARK
 from boot_version import frames
 from check_image import check
 
@@ -160,6 +161,10 @@ def load(path: Path, raw: bool) -> Program:
         plain = data if kind == "plain" else code_key.decrypt(data)
         if not raw and (errors := check(plain)):
             raise FlashError("This image is damaged, or not for this radio:\n   - " + "\n   - ".join(errors))
+        if not raw and b"F4HWN" in plain and LAYOUT_MARK not in plain:
+            raise FlashError("This build of Fusion has another flash layout than this version of the project: it would take\n"
+                             "   the slots, the configs and the apps of the radio for something else.\n"
+                             "   Compile it again with ./compile-firmware.sh. With a 6.x bootloader, --raw sends it all the same.")
         return Program(data, kind, f"TK11 program, {kind}{built(plain)}")
     if raw:
         return Program(data, None, "unknown file, sent as it is (--raw)")

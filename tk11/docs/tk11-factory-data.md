@@ -40,10 +40,16 @@ Everything is little-endian. Frequencies are in units of 10 Hz.
 | `0x0A2280` | 77 bytes, all `01` | unknown |
 | `0x0C5000` | Sound, 16 KB: header `5A5A 1234`, size (7680), 16-bit samples, then zeros | good |
 | `0x156000` | Start-up logo: header `5A5A 9ABC`, size (1024), 128 x 64 pixels, last line first | certain |
-| `0x1FF000` | 128 bytes that look random | unknown |
+| `0x1FF000` | Signature of the radio: 104 bytes, written by the bootloader, tied to the number of the chip | good |
 
 `tk11/tools/free_sector.py` can save then erase the sectors `0x0A2000` and `0x156000`, and
 put them back.
+
+The official firmware 5.00.19 reads the signature at `0x1FF000` when it starts, and again a
+little later: AES-128 over the first 104 bytes, keyed by the 6-byte number of the chip and 16
+secret bytes of its own, each 32-bit word taken backwards. When the result does not match, it
+stops answering. Fusion does not read it. `tk11/archive/analysis/check_signature.py` does the
+same calculation on the computer, to tell whether a radio would be accepted, without writing.
 
 The blocks from `0x0A02F0` to `0x0A033F` are laid out like those of the UV-K5
 from `0x1F40` to `0x1F8F`: same order, same distances.
@@ -141,5 +147,32 @@ bands are round: only the former look measured on each radio.
 | `0x0A0338` | 2 x s16 | Crystal offset of each radio chip, a few units | not used |
 | `0x0A033C` | 2 x (u8, u8) | Volume gain and DAC gain of each radio chip | not used |
 | `0x0A0340` | u32 | HF intermediate frequency | `App/driver/bk4829.c` |
+| `0x0A0358` | 4 rows of 4 x u32 | UHF conversion table | Fixed copy of the four observed oscillator values in `App/driver/bk4829.c` |
 
 No S-meter calibration was found.
+
+## UHF reception
+
+The two local flash backups (5.x and 6.x) have the same four rows. Each
+contains the first and last frequency, inclusive, and the local oscillator,
+all in units of 10 Hz. The fourth word is erased. The driver uses the known
+values so a damaged table cannot select an arbitrary oscillator frequency.
+
+| Requested RF in MHz | RX1 oscillator in MHz | Example | RX0 in MHz |
+| --- | --- | --- | --- |
+| 580 ≤ RF < 630 | 450 | 600 | 150 |
+| 630 ≤ RF < 680 | 500 | 650 | 150 |
+| 680 ≤ RF < 730 | 550 | 700 | 150 |
+| 730 ≤ RF < 760 | 570 | 750 | 180 |
+| RF ≥ 760 | Off | 800 | 800 |
+
+The last row in flash extends up to 780 MHz. The port stops converting at
+760 MHz because the original firmware changes filters there. Within each
+converted range RX0 follows RF minus the oscillator frequency. The filters
+and display follow RF. The same rule applies to the low and high frequency
+words written by Spectrum, Spectrum3D and FoxHunt.
+
+The boundary follows the observed filter selection. The actual conversion,
+gain and image rejection need measurement. Compare a known signal just below
+and above each boundary, especially 760 MHz, then repeat after power save
+and a return from Broadcast FM. Check the same signal in the VFO and Spectrum.

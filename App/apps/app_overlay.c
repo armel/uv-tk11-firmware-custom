@@ -146,6 +146,7 @@ static struct {
     uint16_t cfg_target_offset;
     uint32_t cfg_target_magic;
     uint16_t pending_channel;
+    uint16_t tune_low;
     uint8_t run_slot;
     uint8_t cfg_len;       /* staged length; 0 = nothing to commit */
     uint8_t cfg_target_slot;
@@ -221,6 +222,19 @@ static void app_backlight_update(void)
 
 static void app_journal_config(void);
 
+#ifdef TK11_POCSAG_PROBE
+static void app_probe_status(void)
+{
+    if (app_state.pocsag_rx) {
+        char line[20];
+        POCSAG_ProbeLine(line);
+        UI_StatusClear();
+        UI_PrintStringSmallBufferNormal(line, gStatusLine);
+    }
+    ST7565_BlitStatusLine();
+}
+#endif
+
 static uint8_t app_get_key(void)
 {
     if (app_state.pocsag_rx)
@@ -245,6 +259,18 @@ static uint8_t app_get_key(void)
             BACKLIGHT_TurnOn();   /* re-arm BLTime on activity, mirrors ProcessKey():
                                      overlay apps bypass the resident key handler, so
                                      the saver would otherwise fire mid-use. */
+#ifdef TK11_POCSAG_PROBE
+        if (app_state.pocsag_rx) {
+            static uint8_t refresh;
+            POCSAG_ProbeKey(key == KEY_5);
+            if (++refresh >= 5 || key == KEY_5) {
+                refresh = 0;
+                app_probe_status();
+            }
+            if (key == KEY_5)
+                return APP_KEY_INVALID;
+        }
+#endif
         return (uint8_t)key;
     }
 
@@ -641,7 +667,17 @@ static int16_t app_rssi_dbm(void)
     return level + dBmCorrTable[gRxVfo->Band];
 }
 static uint16_t app_bk_read(uint8_t r) { return BK4819_ReadRegister((BK4819_REGISTER_t)r); }
-static void     app_bk_write(uint8_t r, uint16_t v) { BK4819_WriteRegister((BK4819_REGISTER_t)r, v); }
+static void app_bk_write(uint8_t r, uint16_t v)
+{
+    /* Spectrum and FoxHunt write the RF frequency low word first.
+     * Let the same driver as the VFO handle the mixer and band switches. */
+    if (r == BK4819_REG_38)
+        app_state.tune_low = v;
+    else if (r == BK4819_REG_39)
+        BK4819_SetFrequency(((uint32_t)v << 16) | app_state.tune_low);
+    else
+        BK4819_WriteRegister((BK4819_REGISTER_t)r, v);
+}
 static void     app_set_af(uint8_t m)  { BK4819_SetAF((BK4819_AF_Type_t)m); }
 static void     app_audio_path(bool on){ if (on) AUDIO_AudioPathOn(); else AUDIO_AudioPathOff(); }
 static void     app_prepare_tone(void) { BK4819_PrepareToPlayTone(true); }
@@ -1179,8 +1215,6 @@ static void app_draw_frequency(uint32_t f_10hz, uint8_t x, uint8_t line)
 /* ---- API level 3: RX audio capture ----
  * No RX audio tap is known on the TK11. Only POCSAG RX can use the
  * discriminator levels reconstructed from the BK4829's direct FSK data. */
-static uint32_t app_cycles_raw(void);
-
 static void app_af_capture_open(void)
 {
     if (app_state.pocsag_rx)
@@ -1189,7 +1223,7 @@ static void app_af_capture_open(void)
 
 static uint16_t app_af_capture_sample(void)
 {
-    return app_state.pocsag_rx ? POCSAG_Sample(app_cycles_raw()) : 2048u;
+    return app_state.pocsag_rx ? POCSAG_Sample() : 2048u;
 }
 
 static void app_af_capture_close(void)
@@ -1232,7 +1266,8 @@ static uint32_t app_cycles_raw(void)
 
 static uint32_t app_cycles_48mhz(void)
 {
-    return app_cycles_raw() + app_cyc_base;
+    const uint32_t cycles = app_cycles_raw() + app_cyc_base;
+    return app_state.pocsag_rx ? POCSAG_Clock(cycles) : cycles;
 }
 
 /* ---- v2 battery / backlight ---- */
@@ -1250,6 +1285,7 @@ static void app_battery_sample(void)
 /* Where and when the PTT would transmit too, see RADIO_PrepareTX() */
 static uint8_t app_tx_state(void)
 {
+    if (SerialConfigInProgress()) return 1;
     if (TX_IsRefused(gTxVfo->pTX->Frequency, gTxVfo->TX_LOCK)) return 1; /* TX disable */
     if (gBatteryDisplayLevel == 0) return 2;  /* battery low */
     if (gBatteryDisplayLevel > 6)  return 3;  /* voltage high */
@@ -1347,6 +1383,7 @@ static void app_my_call_commit(void)
 /* ---- v2 broadcast FM (BK1080), sovereign (no BK4819 dual-watch) ---- */
 static void app_fm_enter(uint16_t f, uint8_t b)
 {
+    BK4819_Sleep();  /* also stop the converter until the VFO is restored */
     BK1080_Init(f, b);
     BK4819_PickRXFilterPathBasedOnFrequency(10320000);   /* FM band antenna filter */
     AUDIO_AudioPathOn();
@@ -2051,7 +2088,11 @@ static const app_api_t app_api = {
     .blit_full        = ST7565_BlitFullScreen,
 #endif
     .blit_line        = ST7565_BlitLine,
+#ifdef TK11_POCSAG_PROBE
+    .blit_status      = app_probe_status,
+#else
     .blit_status      = ST7565_BlitStatusLine,
+#endif
     .get_key          = app_get_key,
     .delay_ms         = SYSTEM_DelayMs,
     .play_tone        = app_play_tone,
@@ -2350,6 +2391,7 @@ static uint8_t app_launch(uint8_t slot)
     RADIO_SetupRegisters(true);
 
     app_cyc_base = APP_CYC_DIAGNOSTIC_START - app_cycles_raw();
+    app_state.tune_low = (uint16_t)gRxVfo->pRX->Frequency;
     app_state.pocsag_rx = app_name_is(h.name, "POCSAG RX");
     app_state.app_running = true;
     const bool returned = APP_Call(((uint32_t)ws + h.entry_off) | 1u, &app_api);

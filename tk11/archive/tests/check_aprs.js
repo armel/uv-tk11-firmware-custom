@@ -16,6 +16,9 @@ const def = n => { const [, word, times, of] = c.match(new RegExp('#define ' + n
 const NAMES = ['FRAME_MIN', 'FRAME_MAX', 'FCS_GOOD', 'NSL', 'PRE_BITS', 'FIFO_WORDS', 'FIFO_EVENTS', 'FIFO_POLL_US', 'LATE_MS', 'WINDOW_MS', 'CHECK_MS', 'DUP_MS', 'END_MS', 'SQUELCH_MS',
                'MODEM_REG_58', 'MODEM_REG_70', 'MODEM_REG_71', 'MODEM_REG_72', 'MODEM_REG_73', 'MODEM_SYNC_WORD', 'MODEM_CLEAR', 'MODEM_RX', 'SQUELCH_NOISE_OPEN', 'SQUELCH_NOISE_CLOSE'];
 const K = Object.fromEntries(NAMES.map(n => [n, def(n)]));
+K.DUAL_WATCH_OFF = 0;
+K.BK4819_REG_71 = 0x71;
+K.BK4819_REG_72 = 0x72;
 Object.assign(K, { BK4819_REG_02_FSK_RX_SYNC: 2, BK4819_REG_02_FSK_FIFO_ALMOST_FULL: 0x1000, BK4819_REG_02_FSK_RX_FINISHED: 0x2000, MODEM_FLAGS: 0x3002,
   BK4819_REG_02: 2, BK4819_REG_0C: 0x0C, BK4819_REG_3F: 0x3F, BK4819_REG_58: 0x58, BK4819_REG_59: 0x59, BK4819_REG_5F: 0x5F, BK4819_REG_70: 0x70,
   MODEM_WAITS: 0, MODEM_GIVES: 1, MODEM_ENDED: 2, TIMER0_IRQn: 6, SCAN_OFF: 0, MODULATION_FM: 0, CODE_TYPE_OFF: 0, BK4819_REG_3F_CxCSS_TAIL: 0x400, BK4819_GPIO6_PIN2_GREEN: 0, BK4819_AF_MUTE: 0, BK4819_AF_FM: 1 });
@@ -30,7 +33,7 @@ function fn(name) {
   const body = c.slice(j, k).replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(.)'/g, (m, x) => String(x.charCodeAt(0)))
     .replace(/static const uint16_t setup\[\]\[2\] = (\{[\s\S]*?\n    \});/, (m, t) => 'const setup = ' + t.replace(/\{/g, '[').replace(/\}/g, ']') + ';')
     .replace(/sizeof\(setup\) \/ sizeof\(setup\[0\]\)/, 'setup.length').replace(/memset\(s_sl, 0, sizeof\(s_sl\)\);/, 'clear();')
-    .replace(/#ifdef ENABLE_FMRADIO_EMBEDDED[\s\S]*?#endif/g, '').replace(/\(BK4819_REGISTER_t\)/g, '').replace(/(const )?sl_t \*(const )?m\s*= &/g, 'const m = ')
+    .replace(/#ifdef (?:ENABLE_FMRADIO_EMBEDDED|TK11_POCSAG_PROBE)[\s\S]*?#endif/g, '').replace(/\(BK4819_REGISTER_t\)/g, '').replace(/(const )?sl_t \*(const )?m\s*= &/g, 'const m = ')
     .replace(/BK_FSK_Event \*event = &/g, 'const event = ')
     .replace('BK_FSK_Event event;', 'const event = {};').replace('BK_FSK_Pop(&event)', 'BK_FSK_Pop(event)')
     .replace('*event = s_fifo.events[tail % FIFO_EVENTS];', 'Object.assign(event, s_fifo.events[tail % FIFO_EVENTS]);')
@@ -63,7 +66,7 @@ const NVIC_EnableIRQ = () => { chip.enabled = true; }, NVIC_DisableIRQ = () => {
 const accept = m => { const f = m.buf.slice(0, m.n - 2), key = m.buf.slice(0, m.n).join(); if (!got.some(x => x.key == key && now_ms - x.at < K.DUP_MS)) { got.push({ key, at: now_ms, f }); s_rx++; } };
 const BK4819_WriteRegister = (r, v) => chip.write(r, v);
 const BK4819_ReadRegister = r => chip.read(r);
-const HAS = ['modem_time', 'modem_missed', 'modem_squelch', 'modem_input', 'modem_mask', 'squelch_follow', 'APRS_OnModulation', 'APRS_BeforeSetup'].filter(n => new RegExp('(void|uint16_t|uint32_t) ' + n + '\\([^;]*\\)\\s*\\{').test(c));
+const HAS = ['modem_time', 'modem_missed', 'modem_squelch', 'modem_input', 'modem_mask', 'squelch_follow', 'aprs_rx_start', 'APRS_OnModulation', 'APRS_BeforeSetup', 'APRS_KeepModem'].filter(n => new RegExp('(void|bool|uint16_t|uint32_t) ' + n + '\\([^;]*\\)\\s*\\{').test(c));
 eval([...HAS, 'BK4819_PollInterrupts', 'TIMER0_Handler', 'BK_FSK_Start', 'BK_FSK_Pause', 'BK_FSK_Stop', 'BK_FSK_Running', 'BK_FSK_Pending', 'BK_FSK_Overrun', 'BK_FSK_Pop', 'fifo_take', 'callChar', 'isUI', 'hdlcBit', 'slicers_reset', 'modem_off', 'modem_arm', 'modem_is_armed', 'modem_needs_restart', 'modem_read', 'APRS_OnSetup', 'APRS_PollRadio', 'APRS_IsBusy', 'aprs_drain', 'APRS_RxStop']
   .map(n => fn(n)).join('\n') + '\nglobalThis.F = { modem_arm, APRS_OnSetup, TIMER0_Handler, APRS_PollRadio, aprs_drain, APRS_IsBusy, modem_is_armed, APRS_RxStop, ' + HAS.join(', ') + ' };');
 
@@ -77,7 +80,7 @@ class Chip {
     return this.r[r] || 0;
   }
   write(r, v) {
-    if (r == 0x02) { this.shown = this.flags & (this.r[0x3F] || 0); this.flags = 0; return; }
+    if (r == 0x02) { this.shown = this.rawFlags ? this.flags : this.flags & (this.r[0x3F] || 0); this.flags = 0; return; }
     this.r[r] = v & 0xFFFF;
     if (r == 0x58 && !v) this.on = false;
     if (r == 0x59 && v & 0x4000) this.wp = this.rp = 0;
@@ -168,9 +171,11 @@ function main(sent, { gate = false, opens = 60, closes = 8, reads73 = v => v, ..
 // The whole main screen: the squelch by its interrupts, the speaker, the dual watch. tails: false tails a second while the
 // modem runs. mute: the interrupts of the squelch never come. Neither was measured on a radio. Gives [frames, sound in %,
 // noise heard with nobody there in %]
-function screen(sent, { tails = 0, mute = false, dual = false, ...more } = {}) {
+function screen(sent, { tails = 0, mute = false, dual = false, closed = () => false, ...more } = {}) {
   let on = false, tte = 0, hop = 0, level = 0, up = 0, was = 0, there = 0, heard = 0, hiss = 0, alone = 0, first = 0, t = 0;
   g_SquelchLost = false;
+  gEeprom.DUAL_WATCH = Number(dual);
+  const keep = () => F.APRS_KeepModem && F.APRS_KeepModem();
   const modulation = () => { chip.write(0x47, 0x6042); chip.write(0x47, 0x6142); if (F.APRS_OnModulation) F.APRS_OnModulation(); };
   const setup = () => { if (F.APRS_BeforeSetup) { chip.waits = true; F.APRS_BeforeSetup(); chip.waits = false; }
     modulation(); chip.write(0x70, 0); limits(); chip.write(0x47, 0x6042); chip.flags = 0; F.APRS_OnSetup(0x0C0C); on = false; tte = 0; up = 0; level = 0; g_SquelchLost = false; };
@@ -179,12 +184,15 @@ function screen(sent, { tails = 0, mute = false, dual = false, ...more } = {}) {
     if (!first) { first = 1; setup(); }
     const sends = chip.squelch, signal = quiet(level, sends && !chip.away); if (sends) there += dt; else alone += dt;
     if (!signal) up = 0; else if (!up) up = t;
-    const next = signal && t - up >= 20 ? 1 : 0;
+    const next = signal && !closed(t) && t - up >= 20 ? 1 : 0;
     if (next != level) { level = next; if (!mute) chip.flags |= next ? 4 : 8; }
     chip.squelch = level;
     if (level && chip.on && random() < tails * dt / 1000) chip.flags |= 0x400;
-    if (tte ? t >= tte : on && !g_SquelchLost) setup();
-    else if (!on && g_SquelchLost) { on = true; hop = t + 4200; modulation(); }
+    if (tte ? t >= tte : on && !g_SquelchLost) {
+      if (!tte && keep()) on = false;
+      else setup();
+    }
+    else if (!on && g_SquelchLost) { on = true; hop = t + 4200; if (!keep()) modulation(); }
     else if (dual && !on && t >= hop && !(DUAL_HOLDS && F.APRS_IsBusy())) { chip.away = !chip.away; hop = t + 100; setup(); }
     if (on && !tte && chip.squelch && (chip.r[0x47] >> 8 & 15) == 1) { if (sends) heard += dt; else hiss += dt; }
   }, radio: flags => { if (flags & 4) g_SquelchLost = true; if (flags & 8) g_SquelchLost = false; if (flags & 0x400 && on && !tte) tte = t + 200; } });
@@ -218,6 +226,10 @@ const PARTS = [() => {
   n = listen(many(200), { ...all, inv: 1, off: 3e-4 }); check(`tones the other way round, sender's clock 300 ppm off: ${n} of 200`, n >= 198);
   const [k, sound, hiss] = inApp(many(200), all); check(`in the APRS app, a pass every 11 ms: ${k} of 200, sound ${sound} % of the time, noise ${hiss} %`, k >= 198 && sound >= 90 && hiss <= 1);
   F.APRS_RxStop(); check('the limits of the squelch are put back when the receiver stops', (chip.r[0x4E] & 255) == 32 && (chip.r[0x4D] & 255) == 37 && chip.r[0x4F] == (57 << 8 | 52) && chip.r[0x58] == 0);
+  chip.write(0x71, 0x1234); chip.write(0x72, 0x5678); chip.write(0x73, 0x4681);
+  F.aprs_rx_start(); F.modem_arm(); F.APRS_RxStop();
+  check('APRS gives the next app the original tones and AFC even after rearming',
+    chip.r[0x71] == 0x1234 && chip.r[0x72] == 0x5678 && chip.r[0x73] == 0x4681);
   for (const [name, squelch, open, close, want] of [['level 0 stays always open', 0, 127, 127, 127 << 8 | 127], ['level 9 keeps its own limits', 9, 28, 33, 33 << 8 | 28]]) {
     const before = { ...gRxVfo }; Object.assign(gRxVfo, { SquelchOpenNoiseThresh: open, SquelchCloseNoiseThresh: close }); gEeprom.SQUELCH_LEVEL = squelch;
     gAprsRxActive = true; s_held = false; limits(); F.APRS_OnSetup(0x0C0C); check(`squelch, ${name}`, chip.r[0x4F] == want && (chip.r[0x4E] & 255) == 255); Object.assign(gRxVfo, before); gEeprom.SQUELCH_LEVEL = 1; }
@@ -262,6 +274,17 @@ const PARTS = [() => {
 }];
 PARTS.push(() => {                              // frames recorded on a real TK11, with the screen drawn meanwhile
   const real = JSON.parse(fs.readFileSync(path.join(__dirname, 'aprs_recorded.json'))).samples.map(h => ({ samples: [...h].flatMap(x => [8, 4, 2, 1].map(m => (parseInt(x, 16) & m ? 1 : 0))) }));
+  const fixed = real.map((f, i) => [1000 + i * 2700, f]);
+  const [through] = screen(fixed, { until: 26000, closed: t => fixed.some(([at]) => t >= at + 500 && t < at + 530) });
+  check(`fixed FM, squelch closed for 30 ms mid-frame: ${through} of ${fixed.length}`, through === fixed.length && !chip.lost);
+  check('keep the modem only on fixed FM without a receive code', F.APRS_KeepModem && F.APRS_KeepModem() &&
+    /!g_SquelchLost && APRS_KeepModem\(\)/.test(app));
+  gRxVfo.pRX.CodeType = 1;
+  check('tone squelch keeps the normal setup', !F.APRS_KeepModem || !F.APRS_KeepModem());
+  gRxVfo.pRX.CodeType = 0;
+  gEeprom.DUAL_WATCH = 1;
+  check('dual watch keeps the normal setup', !F.APRS_KeepModem || !F.APRS_KeepModem());
+  gEeprom.DUAL_WATCH = 0;
   const N = 90, sent = Array.from({ length: N }, (_, i) => [1000 + i * 6000 + random() * 700, real[i % real.length]]);
   for (const [ms, every] of [[3, 1e9], [20, 100], [30, 500], [30, 300], [30, 150], [60, 300], [300, 500]]) {
     const n = listen(sent, { until: N * 6000 + 2000, pass: t => (Math.floor(t / every) != Math.floor((t - ms) / every) ? ms : 3) });
@@ -270,13 +293,15 @@ PARTS.push(() => {                              // frames recorded on a real TK1
 PARTS.push(() => {
   listen([], { until: 0 });
   const inject = flags => { chip.flags |= flags; F.TIMER0_Handler(); };
-  inject(4 | K.BK4819_REG_02_FSK_RX_SYNC);
+  // Model REG_3F gating IRQ assertion but not every bit returned by REG_02.
+  chip.rawFlags = true;
+  inject(4 | K.BK4819_REG_02_FSK_RX_SYNC | 0x400);
   inject(8 | K.BK4819_REG_02_FSK_FIFO_ALMOST_FULL);
-  check('foreground sees both squelch edges in order, FIFO read once', F.APRS_IsBusy() &&
+  check('ignore a masked tail, keep both squelch edges in order and read FIFO once', F.APRS_IsBusy() &&
     F.APRS_PollRadio() == 4 && F.APRS_PollRadio() == 8 && !F.APRS_PollRadio() && chip.rp == K.FIFO_WORDS);
   const armed = chip.armed;
   for (let i = 0; i < K.FIFO_EVENTS; i++) inject(K.BK4819_REG_02_FSK_FIFO_ALMOST_FULL);
-  inject(4 | K.BK4819_REG_02_FSK_FIFO_ALMOST_FULL);
+  inject(4 | K.BK4819_REG_02_FSK_FIFO_ALMOST_FULL | 0x400);
   check('overrun leaves the oldest batch intact and the pending radio flag on the chip',
     s_fifo.overrun && s_fifo.head - s_fifo.tail == K.FIFO_EVENTS && (chip.flags & 4));
   check('after overrun, return pending squelch and rearm once', F.APRS_PollRadio() == 4 &&
@@ -291,6 +316,11 @@ PARTS.push(() => {
   check('finish consumes its own words and preserves a following squelch edge', F.APRS_PollRadio() == 8 && chip.rp == K.FIFO_WORDS);
   F.aprs_drain();
   check('rearm after the final batch', chip.armed == armed + 6 && chip.enabled);
+  gRxVfo.pRX.CodeType = 1;
+  F.APRS_OnSetup(0x0C0C);
+  inject(0x400 | K.BK4819_REG_02_FSK_RX_SYNC);
+  check('keep a requested CTCSS tail alongside a sync word', F.APRS_PollRadio() == 0x400);
+  gRxVfo.pRX.CodeType = 0;
   F.APRS_RxStop(); chip.flags = 8;
   check('stopped timer gives REG_02 back to the radio', !chip.enabled && F.APRS_PollRadio() == 8);
   let overflow = false;

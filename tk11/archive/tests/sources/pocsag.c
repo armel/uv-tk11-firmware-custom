@@ -27,14 +27,19 @@ static void read_all(void *buf, int n)
 }
 
 static uint16_t reg[128], irq, latched;
-static unsigned now, next_tick, sync_at, length, consumed, tick_us;
+static unsigned starts, fm_at, mode;
+static unsigned now, next_tick, sync_at, length, consumed, tick_us, sample_cycles;
 static bool started, timer;
 static uint8_t bytes[2048], code[4096], assets[256], fb[8][128], status[128];
 static app_log_queue_t queue;
 static unsigned pages;
 static uint8_t records[10][100];
 
-void Timer0Set(uint32_t us) { CHECK(us == 5000 && !timer); timer = true; next_tick = now + us * 48; }
+void Timer0Set(uint32_t us) {
+    CHECK(us == 5000 && !timer && starts == 1);
+    timer = true;
+    next_tick = now + us * 48;
+}
 void Timer0Close(void) { timer = false; }
 void Timer0IntClr(void) {}
 void ClkModuleEn(uint32_t mask) {}
@@ -53,7 +58,20 @@ void BK4819_WriteRegister(BK4819_REGISTER_t r, uint16_t v)
 {
     now += 40 * 48;
     if (r == 2) { latched = irq; irq = 0; }
-    if (r == 0x59) CHECK(!(v & 0x0800u));  /* RX only */
+    if (r == 0x59) {
+        CHECK(!(v & 0x0800u));  /* RX only */
+        if (!v) starts = 0;
+        if (v == 0x10F8 || v == 0x1000) {
+            if (v == 0x1000) {
+                CHECK(reg[r] == 0x4000 && reg[0x5A] == 0xAAAA && reg[0x5B] == 0xAAAA);
+            } else {
+                CHECK(reg[r] == 0x40F8 && reg[0x5A] == 0x7CD2 && reg[0x5B] == 0x15D8);
+            }
+            CHECK(fm_at && now - fm_at >= 50 * 48000);
+            CHECK((reg[0x2B] & 0x0707) == 0x0700 && (reg[0x73] & 0x10));
+            ++starts;
+        }
+    }
     reg[r] = v;
 }
 static void advance(unsigned ticks)
@@ -62,9 +80,9 @@ static void advance(unsigned ticks)
     while (timer && now >= next_tick) {
         next_tick += 5000 * 48;
         if (length && !started && now >= sync_at) {
-            CHECK(reg[0x5A] == 0x7CD2 && reg[0x5B] == 0x15D8 && reg[0x58] == 0xC1 &&
-                  reg[0x59] == 0x10F8 && reg[0x72] == 0x3065 && reg[0x3F] == 0x3002);
-            irq |= 2;
+            CHECK(reg[0x58] == 0xC1 && reg[0x72] == 0x3065 && reg[0x3F] == 0x3002);
+            CHECK(reg[0x59] == ((mode & 1) ? 0x1000 : 0x10F8));
+            if (!(mode & 2)) irq |= 2;
             started = true;
         }
         if (started && consumed < length && (now - sync_at) / 40000 >= (consumed + 8) * 8)
@@ -72,14 +90,17 @@ static void advance(unsigned ticks)
         TIMER0_Handler();
     }
 }
-static uint32_t clock48(void) { advance(420); return now - 48000000u; }  /* wrap at 1 s */
-static uint16_t sample(void) { uint16_t v = POCSAG_Sample(now - 62000000u); advance(1450); return v; }
+static uint32_t clock48(void) { advance(420); return POCSAG_Clock(now - 48000000u); }  /* wrap at 1 s */
+static uint16_t sample(void) { uint16_t v = POCSAG_Sample(); advance(sample_cycles); return v; }
 static uint32_t ticks(void) { return now / 48000; }
 static void delay(uint32_t ms) { advance(ms * 48000); }
 static void screen(void) { advance(tick_us * 48); }
 static uint8_t key(void)
 {
     POCSAG_KeyPoll();
+#ifdef TK11_POCSAG_PROBE
+    POCSAG_ProbeKey((mode & 1) && ticks() < 350);  /* one press over multiple polls */
+#endif
     advance(220 * 48);
     return ticks() > 4250 ? APP_KEY_EXIT : APP_KEY_INVALID;
 }
@@ -102,7 +123,7 @@ static uint16_t asset(uint16_t off, void *dest, uint16_t n)
 }
 static void nop(void) {}
 static void toggle(bool on) {}
-static void af(uint8_t m) {}
+static void af(uint8_t m) { fm_at = m == APP_AF_FM ? now : 0; }
 static void cfg(uint8_t *p, uint8_t n) { memset(p, 0, n); }
 static void save_cfg(const uint8_t *p, uint8_t n) {}
 static uint16_t rd(uint8_t r) { return BK4819_ReadRegister(r); }
@@ -137,14 +158,17 @@ void _start(void)
         CHECK(length <= sizeof(bytes));
         read_all(&sync_at, 4);
         read_all(&tick_us, 4);
+        read_all(&sample_cycles, 4);
+        read_all(&mode, 4);
         read_all(bytes, length);
         now = consumed = pages = irq = 0;
         started = false;
-        reg[0x3F] = 12; reg[0x70] = 0; reg[0x73] = 0x4691;
+        reg[0x5A] = reg[0x5B] = 0xFFFC;   /* previous user was APRS */
+        reg[0x3F] = 12; reg[0x70] = 0; reg[0x73] = 0x4681;
         memcpy(base, code, sizeof(code));
         ((void (*)(const app_api_t *))0x20000281)(&api);
         CHECK(!timer && !BK_FSK_Running() && !reg[0x58] && !reg[0x59] &&
-              !reg[0x70] && reg[0x3F] == 12 && reg[0x73] == 0x4691);
+              !reg[0x70] && reg[0x3F] == 12 && reg[0x73] == 0x4681 && reg[0x2B] == 0);
         CHECK(syscall6(4, 1, (long)&pages, 4, 0, 0, 0) == 4);
         CHECK(syscall6(4, 1, (long)records, pages * 100, 0, 0, 0) == (long)pages * 100);
     }

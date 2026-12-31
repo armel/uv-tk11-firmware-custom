@@ -267,7 +267,7 @@ static void mb_render_slots(uint8_t selected,
         memset(name, 0, sizeof(name));
         memset(version, 0, sizeof(version));
         /* The auto-backed-up main firmware is labelled 'M' (Main) so it
-         * reads apart from the numbered user slots 1..4. */
+         * reads apart from the numbered user slots 1 and 2. */
         index[0] = (slot == 0u) ? 'M' : (char)('0' + slot);
         index[1] = '\0';
 

@@ -24,7 +24,8 @@ KEYS = {**{str(n): n for n in range(10)}, "MENU": 10, "UP": 11, "DOWN": 12, "EXI
         "SIDE2": 17, "SIDE1": 18}
 CPU = "-mcpu=cortex-m3 -mthumb"
 SWITCHED_OFF, POWER_CUT, RESTARTED = 0, 5, 9
-PROGRAM, PROGRAM_SIZE = 0x8000, 0x1A000     # what the firmware believes about itself
+PROGRAM, PROGRAM_END = 0x8000, 0x37000
+PROGRAM_SIZE = 0x20000                      # what the firmware believes about itself
 
 
 def docker(work: Path, *command, **options) -> list:
@@ -77,7 +78,7 @@ def build(work: Path, preset: str = "Fusion") -> None:
             f"--defsym=_app_overlay=0x20000280,--defsym=_eflash_used={PROGRAM + PROGRAM_SIZE:#x},--defsym=_sdata=0x20003280 objects/*.o -o radio")
     subprocess.run(docker(work, "bash", "-c", f"xargs -P8 -I@ sh -c @ < compile.txt && {link}"), check=True)
     # The encryption of the radios with a 5.x bootloader, from the tool that was tried on one
-    (work / "cipher").write_bytes(b"".join(struct.pack("<2I", *reversed(code_key.mask(a))) for a in range(PROGRAM, 0x24000, 4)))
+    (work / "cipher").write_bytes(b"".join(struct.pack("<2I", *reversed(code_key.mask(a))) for a in range(PROGRAM, PROGRAM_END, 4)))
 
 
 def build_app(work: Path, name: str, source: str, needs: int = 0, flags: int = 0) -> Path:
@@ -107,6 +108,8 @@ class Run:
         for time, what, *more in events:
             if what == "key":
                 lines.append(f"{time} key {KEYS[more[0]]} {more[1] if len(more) > 1 else 100}")
+            elif what in ("burst", "break"):
+                lines.append(f"{time} {what}")
             elif what == "shot":
                 self.shots[more[0]] = folder / f"{more[0]}.lcd"
                 lines.append(f"{time} shot /work/{name}/{more[0]}.lcd")
@@ -121,22 +124,41 @@ class Run:
 
 
 class Cable:
-    """The radio on the main screen with its cable: `port` is a serial port for the tools."""
+    """The radio on the main screen with its cable: `port` is a serial port for the tools. With `restarts`, it
+    starts again when a tool restarts it; otherwise it stays off."""
 
-    def __init__(self, work: Path, flash: bytes, name: str = "cable", noise: int = 0, late: int = 0, **options):
+    def __init__(self, work: Path, flash: bytes, name: str = "cable", noise: int = 0, late: int = 0, restarts: bool = False, **options):
         folder = work / name
         folder.mkdir(exist_ok=True)
         self.file = folder / "flash.bin"
         self.file.write_bytes(flash)
         (folder / "scenario").write_text("")
-        self.radio = subprocess.Popen(docker(work, "./radio", f"{name}/flash.bin", f"{name}/scenario", "serial", FAST=8, **options),
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
-        assert self.radio.stderr.readline() == b"ready\n"     # however long the start takes on this computer
+        self.command = docker(work, "./radio", f"{name}/flash.bin", f"{name}/scenario", "serial", FAST=8, **options)
+        self.restarts, self.starts = restarts, 0
+        self.start()
         self.pty, slave = pty.openpty()
         tty.setraw(slave)
         self.port, self.noise, self.late, self.random = os.ttyname(slave), noise, late, random.Random(1)
-        threading.Thread(target=self.copy, args=(lambda: os.read(self.pty, 4096), self.radio.stdin.write), daemon=True).start()
-        threading.Thread(target=self.copy, args=(lambda: self.radio.stdout.read(4096), lambda d: os.write(self.pty, d)), daemon=True).start()
+        threading.Thread(target=self.copy, args=(lambda: os.read(self.pty, 4096), self.receive), daemon=True).start()
+        threading.Thread(target=self.answer, daemon=True).start()
+
+    def start(self) -> None:
+        self.radio = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        assert self.radio.stderr.readline() == b"ready\n"     # however long the start takes on this computer
+        self.starts += 1
+
+    def receive(self, data: bytes) -> None:
+        try:
+            self.radio.stdin.write(data)
+        except BrokenPipeError:
+            if not self.restarts:       # otherwise lost: the radio is starting
+                raise
+
+    def answer(self) -> None:
+        self.copy(lambda: self.radio.stdout.read(4096), lambda d: os.write(self.pty, d))
+        while self.restarts and self.radio.wait() == RESTARTED:
+            self.start()
+            self.copy(lambda: self.radio.stdout.read(4096), lambda d: os.write(self.pty, d))
 
     def copy(self, read, write) -> None:
         try:

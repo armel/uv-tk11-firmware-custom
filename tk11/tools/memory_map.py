@@ -41,27 +41,36 @@ RAM_RESULTS = {
 }
 CHANGES = "works, but something else writes to it"
 
+# LAYOUT_VERSION in App/driver/flash_layout.h, and the text that carries it in each image, up to its end:
+# layout 20 is not layout 2
+LAYOUT = 2
+LAYOUT_MARK = b"F4HWN TK11 LAYOUT %d\0" % LAYOUT
+
+# The start-up logo of the original firmware, and how it starts: 1024 bytes of picture follow. An earlier
+# build may have written something else there, so the address is not enough.
+LOGO = 0x156000
+LOGO_MARK = bytes.fromhex("5a5abc9a0004")
+
 # Same zones as in App/driver/flash_layout.h. "Reserved": for a function that is not
-# ported yet; it can only be used there if the sectors are blank. Earlier builds put
-# the settings at 0x0B1000-0x0BDFFF: they show as F there until the current one moves them.
+# ported yet; it can only be used there if the sectors are blank.
 AREAS = (
     (0x000000, 0x008000, "bootloader"),
-    (0x008000, 0x024000, "running firmware"),
-    (0x024000, 0x080000, "unused, erased by every update"),
+    (0x008000, 0x037000, "running firmware"),
+    (0x037000, 0x080000, "unused, erased by every update"),
     (0x080000, 0x090000, "original firmware: channels"),
     (0x090000, 0x0A1000, "original firmware: settings, calibration"),
     (0x0A1000, 0x0B0000, "left alone, next to the factory data"),
     (0x0B0000, 0x0B1000, "directory of the settings"),
     (0x0B1000, 0x0B3000, "calibration and logo of Fusion"),
     (0x0B3000, 0x0B5000, "multiboot state"),
-    (0x0B5000, 0x0B6000, "reserved: workspace"),
-    (0x0B6000, 0x0C5000, "reserved: assets of slots M, 1, 2, 3, 4"),
+    (0x0B5000, 0x0BD000, "reserved: RX/TX log"),
+    (0x0BD000, 0x0BF000, "APRS log"),
+    (0x0BF000, 0x0C0000, "reserved: workspace"),
+    (0x0C0000, 0x0C5000, "free"),
     (0x0C5000, 0x0C9000, "original firmware: sound"),
-    (0x0C9000, 0x0D1000, "reserved: RX/TX log"),
-    (0x0D1000, 0x0D3000, "APRS log"),
-    (0x0D3000, 0x164000, "slots M, 1, 2, 3, 4"),
-    (0x164000, 0x19B000, "configs M, 1, 2, 3, 4"),
-    (0x19B000, 0x1FB000, "overlay apps"),
+    (0x0C9000, 0x159000, "slots M, 1, 2"),
+    (0x159000, 0x17A000, "configs M, 1, 2"),
+    (0x17A000, 0x1FB000, "overlay apps"),
     (0x1FB000, 0x1FC000, "journal of the overlay apps"),
     (0x1FC000, 0x200000, "settings of other firmware"),
 )
@@ -108,6 +117,21 @@ class Survey(Radio):
             raise RadioError("the radio does not know this command: flash the current build first")
         raise RadioError(f"no reliable answer for {address:#010x}: check the cable")
 
+    def sizes(self) -> tuple:
+        """Sectors in the flash, bytes of RAM in use, version of the flash layout."""
+        try:
+            count, used, *layout = self.ask(SIZES)
+        except Frozen:
+            raise RadioError("the radio stopped answering: is it still on?") from None
+        return count, used, layout[0] if layout else 1
+
+    def check_layout(self) -> None:
+        """A firmware that puts its zones elsewhere would take one thing for another."""
+        layout = self.sizes()[2]
+        if layout != LAYOUT:
+            raise RadioError(f"the firmware of this radio has another flash layout ({layout}, not {LAYOUT}): "
+                             "flash the current build first")
+
     def check_alive(self) -> None:
         """Tells a bad line from a radio that crashed."""
         try:
@@ -146,7 +170,7 @@ def survey_flash(radio: Survey, count: int) -> list:
     return sectors
 
 
-def show_flash(sectors: list) -> None:
+def show_flash(sectors: list, layout: int) -> None:
     def symbol(value: int) -> str:
         if value == READ_ERROR:
             return "?"
@@ -157,6 +181,9 @@ def show_flash(sectors: list) -> None:
     for i in range(0, len(sectors), PER_LINE):
         print(f"  {i * SECTOR:#08x}  {''.join(map(symbol, sectors[i:i + PER_LINE]))}")
 
+    if layout != LAYOUT:
+        print(f"\n  This firmware has another flash layout ({layout}, not {LAYOUT}): its areas are not known here")
+        return
     print("\n  Blank sectors, by area:")
     for start, end, name in AREAS:
         area = sectors[start // SECTOR:end // SECTOR]
@@ -223,8 +250,8 @@ def main() -> int:
             radio = Survey(port)
             print(f"Radio: {radio.connect()}")
             try:
-                count, used = radio.ask(SIZES)
-                show_flash(survey_flash(radio, count))
+                count, used, layout = radio.sizes()
+                show_flash(survey_flash(radio, count), layout)
             except Frozen:
                 raise RadioError("the radio stopped answering: is it still on?") from None
             if not args.flash_only:

@@ -37,6 +37,10 @@ uint8_t UART_RxWriteIndex(void);
  * priority, so neither can interrupt the other. */
 void UART_RxDrain(void);
 
+/* Manual PTT can share a level with incoming serial data. */
+void UART_PttTick10ms(void);
+bool UART_PttBusy(void);
+
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     bool UART_IsCableConnected(void);
     void UART_K5ViewerDiscardInput(void);

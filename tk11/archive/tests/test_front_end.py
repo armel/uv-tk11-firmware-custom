@@ -5,15 +5,17 @@ switch on the supply of the transmitter without the PTT. With it: see test_trans
 
     tk11/flash/.venv/bin/python tk11/archive/tests/test_front_end.py       (needs clang and Docker)
 """
-import re, subprocess, sys
-from common import APP, ROOT, build, last_dump, work_dir
+import re, struct, subprocess, sys
+from common import APP, DUMPS, ROOT, build, last_dump, work_dir
 sys.path.append(str(ROOT / 'tk11/archive/analysis'))
 import factory_transmit
 
 D = work_dir()
 source = (APP / 'driver/bk4829.c').read_text()
 BUS = {'static void Bus_Write(uint32_t Chip, uint8_t Register, uint16_t Data)':
-       '    if (Register == 0x33) { chips[Chip == RX1] = Data; printf(" %d:%04X", Chip == RX1, Data); }',
+       '    if (Register == 0x33) { chips[Chip == RX1] = Data; printf(" %d:%04X", Chip == RX1, Data); }'
+       '    else if (Register == 0x38 || Register == 0x39 || Register == 0x30 || Register == 0x36)'
+       '        printf(" r%d-%02X=%04X", Chip == RX1, Register, Data);',
        'static uint16_t Bus_Read(uint32_t Chip, uint8_t Register)': '    return Register == 0x0D ? 0x8000 : 0;',   # nothing found
        'static void Bus_Init(void)': '', 'static uint32_t Bus_Select(uint32_t Chip)': '    return 0;',
        'static void Bus_Deselect(uint32_t Chip, uint32_t Primask)': ''}
@@ -49,7 +51,31 @@ for part in text.split('== frequency ')[1:]:
     last = dict(re.findall(r'(\w+) REG_33=(\w+)', block)); factory[int(part.split()[0])] = f"{last['BK4829']} {last['BK4819N']}"
 assert len(factory) == len(MHZ)
 
-everything = ''
+rows = [(low * HERTZ, (low + 50) * HERTZ - 1, lo * HERTZ, 0xFFFFFFFF)
+        for low, lo in ((580, 450), (630, 500), (680, 550), (730, 570))]
+for dump in (last_dump('flash'), *DUMPS.glob('tk11-boot5-flash-*.bin')):
+    values = list(struct.iter_unpack('<4I', dump.read_bytes()[0xA0358:0xA0398]))
+    check('converter table in ' + dump.name, values == rows, values)
+
+# Requested MHz and oscillator MHz, zero for direct reception.
+points = [(7, 28.4), (14, 35.4), (18, 0), (579.99999, 0), (580, 450), (600, 450),
+          (629.99999, 450), (630, 500), (650, 500), (679.99999, 500), (680, 550),
+          (700, 550), (729.99999, 550), (730, 570), (759.99999, 570), (760, 0),
+          (779.99999, 0), (800, 0), (839.99999, 0), (840, 0), (600, 450), (7, 28.4), (650, 500)]
+_, everything = run(*(f'tune {round(f * HERTZ)} 0' for f, _ in points), 'sleep 0 0', 'on 0 0')
+regs = [{}, {}]
+wrong = []
+for line, (mhz, lo) in zip(everything.splitlines()[len(READY):], points + [(650, 0), (650, 500)], strict=True):
+    for chip, reg, data in re.findall(r' r(\d)-(\w+)=(\w+)', line):
+        regs[int(chip)][int(reg, 16)] = int(data, 16)
+    rx0, rx1 = [r[0x38] | r[0x39] << 16 for r in regs]
+    target = round(abs(mhz - lo) * HERTZ)
+    if (lo and (rx1 != round(lo * HERTZ) or regs[1][0x30] != 0xC1FA or regs[1][0x36] != 0xFFBF)
+            or not lo and (regs[1][0x30] or regs[1][0x36])
+            or not line.startswith('sleep') and rx0 != target):
+        wrong.append((mhz, lo, rx0, rx1, line))
+check('HF, UHF converter, boundaries, sleep and wake: both PLLs and the oscillator output', not wrong, wrong)
+
 for name, how in (('SetFrequency alone', lambda f: [f'tune {f} 0']), ('with the choice of the path', lambda f: [f'tune {f} 0', f'path {f} 0']),
                   ('path first', lambda f: [f'path {f} 0', f'tune {f} 0'])):
     for order in (list(factory), list(factory)[::-1], sorted(factory, key=lambda f: f * 7919 % 10007)):

@@ -40,7 +40,7 @@ the order above, and only with it, each name fits the frequencies where the offi
 | 76 - 280 | `8016` `5R_EN RF_5VC 150_RF1` + `8000` | `8024` `5T_EN RF_5VC` + `8000` |
 | 280 - 580 | `8058` `5R_EN RF_5UC 430_RF1` + `8000` | `8028` `5T_EN RF_5UC` + `8000` |
 | 580 - 760 | `8010` `5R_EN` + `8028` `600RC 800RC` | never |
-| above 760 | `8010` `5R_EN` + `8008` `800RC` | never |
+| 760 and above | `8010` `5R_EN` + `8008` `800RC` | never |
 
 The first value is for the BK4829, the second for the BK4819N. VFO B receives with the BK4819N, and
 `150_RF2` or `430_RF2`. For VFO A the BK4829 receives in all the bands, and the BK4819N switches its filters
@@ -55,6 +55,27 @@ protection against `5T_EN` cleared the bit of `150_RF1` instead. Nothing ever se
 `App/driver/bk4829.c` now asks what the table says for VFO A, frequency search included, and
 `BK4819_WriteRegister()` blocks the right bit. `tk11/archive/tests/test_front_end.py` compares it with the real functions of the
 official firmware. How much better it receives has to be judged on a radio.
+
+While the [receive converter](tk11-factory-data.md#uhf-reception) is active,
+RX0 may be tuned inside a calibrated transmit band. For instance, reception
+at 600 MHz puts RX0 at 150 MHz. The driver revokes transmit permission before
+tuning the converter and keeps the PA disabled while conversion is selected,
+including during sleep. The allowed transmit bands are unchanged.
+
+### PTT and the serial port
+
+The main screen and overlay key reader ignore a manual PTT during serial
+configuration (six seconds after the last configuration command). A burst
+of two bytes within about 40 ms, at least one nonzero, also blocks manual PTT
+until roughly 200 ms after the last byte. The button must be released after
+the guard expires. This covers OnePush too. A serial configuration session
+also prevents an app from starting a transmission.
+
+A single zero byte can accompany a real press. A continuous low level with
+no identifiable traffic can still look like PTT. This guard cannot detect a
+cable by itself. On hardware, check both buttons, OnePush, connection and
+disconnection of the cable, CHIRP and sustained viewer traffic. Check that a
+held button cannot start TX as the session times out.
 
 ## Sequence
 

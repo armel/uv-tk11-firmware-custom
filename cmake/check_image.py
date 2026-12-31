@@ -5,7 +5,7 @@ import struct
 import sys
 
 FLASH_ORIGIN = 0x8000
-FLASH_SIZE = 112 * 1024     # a multiboot slot, see App/driver/flash_layout.h
+FLASH_SIZE = 188 * 1024     # a multiboot slot, see App/driver/flash_layout.h
 RAM_ORIGIN = 0x20000000
 RAM_SIZE = 32 * 1024
 

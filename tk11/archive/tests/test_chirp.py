@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import chirp_app
-from common import APP, ROOT, build
+from common import APP, ROOT, build, settled
 
 DRIVER = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / "uv-k1-k5v3-chirp-driver/f4hwn.chirp.tk11.v8.0.0.py"
 try:
@@ -38,7 +38,7 @@ import test_serial
 from chirp import chirp_common, directory, errors, memmap, settings
 from test_serial import REAL, WORK, Case
 
-CONFIG = 0x164000                                       # Config M: 11 sectors, in the order of the EEPROM
+CONFIG = 0x159000                                       # Config M: 11 sectors, in the order of the EEPROM
 CHANNELS, ROUNDS = 1024, 180
 driver = chirp_app.load_driver(DRIVER)
 Radio = driver.TK11RadioF4HWN
@@ -53,7 +53,7 @@ def new_radio(port=None):
 
 
 def connect(name: str, flash: bytes, change) -> bytes:
-    """Downloads, lets change() work on the image, uploads. Returns the flash of the radio."""
+    """Downloads, lets change() work on the image, uploads. Returns the flash of the radio, without the log of the changes."""
     case = Case(name, image=flash)
     with serial.Serial(case.port, 38400, timeout=0.25) as port:
         radio = new_radio(port)
@@ -63,7 +63,7 @@ def connect(name: str, flash: bytes, change) -> bytes:
     case.process.wait(5)                                # the driver ends with the order to restart
     case.stop()
     assert case.writes == 0 or CONFIG <= case.low and case.high <= CONFIG + 0xB000, "wrote outside Config M"
-    return case.after
+    return settled(case.after)
 
 
 def download(name: str, flash: bytes):
@@ -315,9 +315,10 @@ def refusals() -> list:
 
 STEPS = [250, 500, 625, 1000, 1250, 2500, 833, 1, 5, 10, 25, 50, 100, 125, 900, 1500, 2000, 3000, 5000, 10000, 12500, 20000, 25000, 50000]
 EDGES = [150000, 107999990, 108000000, 136999990, 137000000, 173999990, 174000000, 349999990, 350000000, 399999990,
-         400000000, 469999990, 470000000, 630000000, 840000000, 1300000000]
+         400000000, 469999990, 470000000, 579999990, 580000000, 629999990, 630000000, 630000010,
+         650000000, 680000000, 700000000, 730000000, 759999990, 760000000, 839999990, 840000000, 1300000000]
 STARTS = [0, 108000000, 137000000, 174000000, 350000000, 400000000, 470000000]
-OUTSIDE = [0, 149990, 630000010, 700000000, 839999990, 1300000010]
+OUTSIDE = [0, 149990, 1300000010]
 
 
 def tones() -> tuple:
@@ -358,11 +359,12 @@ def random_memory(radio, place: int, dice: random.Random, freq: int | None = Non
     mem = radio.get_memory(place)
     mem.empty = False
     if freq is None:
-        low, high = dice.choice([(1000000, 107999990), *zip(STARTS[1:], [*(s - 10 for s in STARTS[2:]), 630000000]), (840000000, 1300000000)])
-        if place > CHANNELS:
-            band = (place - CHANNELS - 1) // 2
-            low, high = max(STARTS[band], 1000000), [*(s - 10 for s in STARTS[1:]), 630000000][band]
+        band = (place - CHANNELS - 1) // 2 if place > CHANNELS else dice.randrange(len(STARTS))
+        low = max(STARTS[band], 1000000)
+        high = STARTS[band + 1] - 10 if band + 1 < len(STARTS) else 1300000000
         freq = dice.randint(low // 10, high // 10) * 10
+        if band == 1:  # Generate valid airband channels for the round-trip test.
+            freq -= freq % 25000
     mem.freq, mem.mode = freq, dice.choice(features.valid_modes)
     mem.tuning_step = dice.choice(features.valid_tuning_steps)
     if place > CHANNELS:                                # the firmware rounds the frequency of a VFO to its step
@@ -435,7 +437,7 @@ def memories_turn(turn: int) -> list:
     wrong += differences(channels(got), {**{k: v for k, v in have.items() if k.startswith("F")}, **want})
     wrong += differences(others(got), others(STARTED[flash]))
     # After a start of the firmware, which rewrites what marks a deleted channel, the driver reads the same
-    again = reopen((WORK / f"memories-{turn}.bin").read_bytes())
+    again = reopen(settled((WORK / f"memories-{turn}.bin").read_bytes()))
     for place, mem in kept.items():
         back = again.get_memory(place)
         if back.empty != mem.empty or not mem.empty and (line(back), back.name, str(back)) != (line(mem), mem.name, str(mem)):
@@ -558,7 +560,7 @@ if __name__ == "__main__":
     never = bytearray(REAL)
     never[0x0B0000:0x1FC000] = b"\xff" * (0x1FC000 - 0x0B0000)
     startup(bytes(never), WORK / "blank.bin")
-    BLANK = (WORK / "blank.bin").read_bytes()
+    BLANK = settled((WORK / "blank.bin").read_bytes())
     STARTED = {flash: startup(flash) for flash in (REAL, BLANK)}
 
     print(f"Driver: {DRIVER.name}")

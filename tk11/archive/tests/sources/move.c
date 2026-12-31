@@ -18,7 +18,7 @@
 #define SECTORS (LAYOUT_FLASH_SIZE / 0x1000u)
 typedef uint8_t Sector_t[4096];
 static Sector_t flash[SECTORS], start[SECTORS], wanted[SECTOR_COUNT];
-static const uint16_t PLACE[SECTOR_COUNT] = { 0x164, 0x165, 0x166, 0x167, 0x168, 0x169, 0x16A, 0x16B, 0x16C, 0x16D, 0x16E, 0x0B1, 0x0B2 };
+static const uint16_t PLACE[SECTOR_COUNT] = { 0x159, 0x15A, 0x15B, 0x15C, 0x15D, 0x15E, 0x15F, 0x160, 0x161, 0x162, 0x163, 0x0B1, 0x0B2 };
 static const uint32_t LOGICAL[SECTOR_COUNT] = { 0x0, 0x1000, 0x2000, 0x3000, 0x4000, 0x5000, 0x6000, 0x7000, 0x8000, 0x9000, 0xA000, 0x10000, 0x11000 };
 
 static int     ops, cutAt, failAt;      /* 0: never */
@@ -27,6 +27,7 @@ static uint32_t faultIn;                /* counts the writes to this sector only
 static bool    faultRead, readFails;
 static jmp_buf power;
 
+void BACKLIGHT_FlashBegin(bool programPage) { (void)programPage; } void BACKLIGHT_FlashEnd(void) {}
 void SpiFlashInfoInit(void) {}
 int32_t SpiFlashGetInfo(SPI_FLASH_INFO *i) { i->Capacity = sizeof flash; return 0; }
 int32_t SpiFlashIOCtl(uint32_t c, ...) { return 0; }
@@ -96,7 +97,8 @@ static void check(const uint16_t *old, uint32_t home, const bool *taken, bool fi
         static Sector_t got;
         CHECK(!memcmp(flash[gSectorMap[i]], wanted[i], 4096));
         PY25Q16_ReadBuffer(LOGICAL[i], got, 4096);
-        CHECK(i == INDEX_CALIBRATION && gCalibrationBlank ? !memcmp(got, &DEFAULT_CALIBRATION, sizeof DEFAULT_CALIBRATION) : !memcmp(got, wanted[i], 4096));
+        if (IsLogged(i)) CHECK(!memcmp(got, wanted[i], LOG_OFFSET) && IsBlank(got + LOG_OFFSET, 4096 - LOG_OFFSET));  /* made-up sectors: no valid log */
+        else CHECK(i == INDEX_CALIBRATION && gCalibrationBlank ? !memcmp(got, &DEFAULT_CALIBRATION, sizeof DEFAULT_CALIBRATION) : !memcmp(got, wanted[i], 4096));
         if (finished) CHECK(gSectorMap[i] == (taken[i] ? old[i] : PLACE[i]));
     }
     for (uint32_t s = 0; s < SECTORS; s++) {
@@ -171,7 +173,7 @@ int main(int argc, char **argv)
         memset(start, 0xFF, sizeof start);
         for (int i = 0; i <= SECTOR_COUNT; i++)
             for (bool again = true; again;) {
-                sector[i] = !crowded ? 0xB0 + i : random() % 3 ? 0xB0 + random() % (0x1FC - 0xB0) : random() % 2 ? 0xB0 + random() % 3 : 0x164 + random() % 11;
+                sector[i] = !crowded ? 0xB0 + i : random() % 3 ? 0xB0 + random() % (0x1FC - 0xB0) : random() % 2 ? 0xB0 + random() % 3 : 0x159 + random() % 11;
                 again = false;
                 for (int j = 0; j < i; j++) again |= sector[j] == sector[i];
             }
@@ -227,9 +229,10 @@ int main(int argc, char **argv)
             boot(0, 0);
             faultAt   = 0;
             check(old, home, taken, false);
-            /* A setting changes before the next start: this one must not be lost */
-            PY25Q16_WriteBuffer(0xA000, (uint8_t[]){ radio, radio >> 8, random(), 0x5A }, 4, false);
-            memcpy(wanted[10], flash[gSectorMap[10]], 4096);
+            /* A setting changes before the next start: this one must not be lost. In a sector
+             * without a log, to compare it with the flash itself */
+            PY25Q16_WriteBuffer(0x8000, (uint8_t[]){ radio, radio >> 8, random(), 0x5A }, 4, false);
+            memcpy(wanted[8], flash[gSectorMap[8]], 4096);
             check(old, home, taken, false);
             faults++;
             swap = true;                                    /* a sector may have to stay */

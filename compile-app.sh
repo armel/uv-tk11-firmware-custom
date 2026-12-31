@@ -7,7 +7,7 @@
 #   ./compile-app.sh All            # build every default app
 #   ./compile-app.sh breakout       # build one app
 #   ./compile-app.sh aprs pocsagrx  # build several apps
-#   ./compile-app.sh fm             # optional, needs ENABLE_FMRADIO in Fusion
+#   ./compile-app.sh fm             # Broadcast FM only
 #
 # Each app is compiled in the uvk1-uvk5v3 Docker image, linked at the pinned
 # overlay VMA, packed into build/Apps/<Name>.app (named after the app's human
@@ -50,11 +50,7 @@ fi
 
 # --- select targets ---
 if [ "$#" -eq 0 ] || [[ "$#" -eq 1 && "${1:-}" == [Aa][Ll][Ll] ]]; then
-    TARGETS=()
-    for app in "${ALL_APPS[@]}"; do
-        # Broadcast FM needs a driver disabled in the default Fusion preset.
-        [ "$app" = fm ] || TARGETS+=("$app")
-    done
+    TARGETS=("${ALL_APPS[@]}")
 else
     TARGETS=()
     for want in "$@"; do
@@ -62,9 +58,6 @@ else
         for a in "${ALL_APPS[@]}"; do [ "$a" = "$want" ] && ok=1; done
         if [ "$ok" -eq 0 ]; then
             echo "❌ Unknown app '$want'. Available: ${ALL_APPS[*]} (or All)"; exit 1
-        fi
-        if [ "$want" = fm ]; then
-            echo "Broadcast FM requires Fusion built with -DENABLE_FMRADIO=ON."
         fi
         TARGETS+=("$want")
     done

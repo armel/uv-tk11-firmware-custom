@@ -30,6 +30,13 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* The sectors of the VFOs and of the settings only have 512 bytes of content. A log of the
+ * changes follows, so that a key that saves something does not erase the sector: see
+ * LogLoad() in py25q16.c. This room reads as erased, and what is written there is ignored.
+ * The log counts only with its header. */
+#define PY25Q16_LOG_OFFSET      0x200u
+#define PY25Q16_LOG_HEADER      16u
+
 void PY25Q16_Init();
 void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, bool Append);
@@ -44,10 +51,11 @@ bool PY25Q16_ReadFactory(uint32_t Address, void *pBuffer, uint32_t Size);
  * For the serial port only. False beyond the end, or when the read fails. */
 bool PY25Q16_ReadPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
 
-/* Erases, or writes back, one of the isolated sectors the original firmware left
- * in the middle of free room (tk11/tools/free_sector.py). By physical address, for the
- * serial port only. PROTECTED for any other sector, and for a sector that this
- * firmware chose for its settings. Both check the result, and can be repeated. */
+/* Erases, or writes back, a sector that holds something left over (tk11/tools/free_sector.py):
+ * 0x0A2000, or one in the zones of this firmware, where the original firmware or an earlier
+ * layout may have left data. By physical address, for the serial port only. PROTECTED for any
+ * other sector, and for one that holds settings of this firmware, or a slot or config in use:
+ * the computer looks after the apps. Both check the result, and can be repeated. */
 typedef enum {
     PY25Q16_SPARE_OK,
     PY25Q16_SPARE_PROTECTED,
@@ -89,6 +97,8 @@ uint32_t PY25Q16_BankSector(uint8_t Bank, uint32_t Index);
  * boot logo or the directory. ZoneErase() takes whole sectors. ZoneWrite() takes any
  * range and only clears bits. Both check the result; all return true when it is right. */
 bool PY25Q16_ZoneIsBlank(uint32_t Address, uint32_t Size);
+/* None of the sectors of config M, of the calibration or of the logo had to go there. */
+bool PY25Q16_ZoneIsFree(uint32_t Address, uint32_t Size);
 bool PY25Q16_ZoneErase(uint32_t Address, uint32_t Size);
 bool PY25Q16_ZoneWrite(uint32_t Address, const void *pBuffer, uint32_t Size);
 #endif

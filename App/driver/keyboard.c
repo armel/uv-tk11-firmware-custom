@@ -19,8 +19,11 @@
 #include "driver/gpio.h"
 #include "driver/keyboard.h"
 #include "driver/systick.h"
+#ifdef ENABLE_UART
+    #include "driver/uart.h"
+#endif
 #include "app/dtmf.h"
-#ifdef ENABLE_FMRADIO
+#ifdef ENABLE_FMRADIO_EMBEDDED
     #include "app/fm.h"
 #endif
 #include "functions.h"
@@ -238,6 +241,24 @@ bool GPIO_IsPttPressed(void)
     return SarAdcChannelGetValue(ADC_CHANNEL_B24) < PTT_ADC_THRESHOLD;
 }
 
+// Keep raw PTT available at boot. In normal use, a level held through
+// the end of a serial session must be released before it can key TX.
+bool KEYBOARD_PttBlocked(bool pressed)
+{
+    static bool waitRelease;
+    bool busy = SerialConfigInProgress();
+#ifdef ENABLE_UART
+    busy |= UART_PttBusy();
+#endif
+    if (busy) {
+        waitRelease = true;
+        return true;
+    }
+    if (!pressed)
+        waitRelease = false;
+    return waitRelease;
+}
+
 static inline void col_write(unsigned int Col, uint32_t Level)
 {
     AP8048_GPIO_BIT(GPIO_B_OUT, COL_BITS[Col]) = Level;
@@ -285,7 +306,7 @@ static KEY_Code_t KEYBOARD_MapExtraKey(KEY_Code_t Key)
         polls++;
         accepted = gScreenToDisplay == DISPLAY_MAIN && gInputBoxIndex == 0 &&
                    gCurrentFunction != FUNCTION_TRANSMIT &&
-#ifdef ENABLE_FMRADIO
+#ifdef ENABLE_FMRADIO_EMBEDDED
                    !gFmRadioMode &&
 #endif
                    !gDTMF_InputMode;
@@ -418,7 +439,8 @@ static KEY_Code_t KEYBOARD_Scan(void)
 KEY_Code_t KEYBOARD_GetKey(void)
 {
     KEY_Code_t btn = KEYBOARD_Poll();
-    if (btn == KEY_INVALID && GPIO_IsPttPressed())
+    const bool pressed = GPIO_IsPttPressed();
+    if (!KEYBOARD_PttBlocked(pressed) && btn == KEY_INVALID && pressed)
     {
         btn = KEY_PTT;
     }

@@ -36,6 +36,7 @@ void APRS_Suspend(void);     /* an overlay app runs: stop RX */
 void APRS_Resume(bool rearm_beacon); /* app returned; true only for visible APRS */
 void APRS_BgPoll(void);      /* watch the modem; call from main loop */
 bool APRS_IsBusy(void);      /* a plausible preamble/frame is being decoded */
+bool APRS_KeepModem(void);   /* leave a fixed FM receiver running across squelch edges */
 void APRS_BeforeSetup(void);            /* RADIO_SetupRegisters() begins: the end of a frame */
 void APRS_OnSetup(uint16_t mask);       /* and ends: writes REG_3F */
 void APRS_OnModulation(void);           /* from RADIO_SetModulation(), once done */

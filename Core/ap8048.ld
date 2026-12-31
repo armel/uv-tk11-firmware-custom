@@ -5,7 +5,7 @@ MEMORY
 {
     /* The bootloader accepts 480 KB, but the image must fit in a multiboot slot:
        LAYOUT_PROGRAM_SIZE in App/driver/flash_layout.h. */
-    FLASH (rx)  : ORIGIN = 0x00008000, LENGTH = 112K
+    FLASH (rx)  : ORIGIN = 0x00008000, LENGTH = 188K
     /* Of 128 KB, which all passed tk11/tools/memory_map.py on a TK11. A stack at the very
        top of the first 64 KB is said to crash at start-up, not explained so far: keep it
        at the bottom. */
@@ -27,6 +27,7 @@ SECTIONS
     .text :
     {
         KEEP(*(.text.Reset_Handler))
+        KEEP(*(.layout_mark))       /* App/version.c, read by the tools */
         *(.text .text.* .rodata .rodata.*)
         /* driver.a: the names that the ARM compiler gives to functions and constants */
         *(i.* .emb_text .rev16_text .revsh_text .driver.isr .constdata .constdata.*)

@@ -43,10 +43,9 @@ if any(len(s[0]) != LABEL_LEN or s[3] not in (0, 1, 2) or s[1] >> s[3] > MEASURE
 RECORDS = [struct.pack(f"<HHBB{LABEL_LEN + 1}s", step, bw, shift, close, label.encode("ascii"))
            for label, step, bw, shift, close in SPANS]
 
-# RX regions the sweep must stay inside (x10 Hz, inclusive): the RF path
-# switches VHF/UHF at 280 MHz (BK4819_PickRXFilterPathBasedOnFrequency) and the
-# chip covers 18..630 and 840..1300 MHz (App/frequencies.c, RX_freq_check).
-REGIONS = [(1800000, 27999999), (28000000, 62999999), (84000000, 130000000)]
+# Stay on one side of the VHF/UHF switch. Fusion handles the UHF converter
+# when the app writes the frequency pair (10 Hz units, inclusive limits).
+REGIONS = [(1800000, 27999999), (28000000, 130000000)]
 
 # Saved settings, in the order of the app's struct globals: the centre's shift
 # from the VFO (int32, 10 Hz units, little endian), magic, span, speed, yaw

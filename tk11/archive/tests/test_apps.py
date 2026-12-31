@@ -5,7 +5,7 @@ a simulated cable; then the radio is switched on, and keys are pressed.
 
     tk11/flash/.venv/bin/python tk11/archive/tests/test_apps.py [FOLDER]    pictures of the screens go to FOLDER
 
-Run ./compile-app.sh first. Optionally build ./compile-app.sh fm for the FM test."""
+Run ./compile-app.sh first."""
 
 import re
 import struct
@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import emulator
-from common import APP, ROOT, features, first_start, last_dump, work_dir
+from common import APP, ROOT, build, directory, features, first_start, last_dump, merged, work_dir
 from emulator import POWER_CUT, RESTARTED, SWITCHED_OFF, Cable, Run, build_app, picture
 
 sys.path.insert(0, str(ROOT / "tk11/tools"))
@@ -80,8 +80,9 @@ apps = []
 for script in sorted((APP / "apps").glob("*/build.sh")):
     name = re.search(r'^APP_NAME="([^"]+)"', script.read_text(), re.M)[1]
     path = APPS / (name.replace(" ", "") + ".app")
-    if script.parent.name != "fm" or path.exists():
-        apps.append(path)
+    apps.append(path)
+build(WORK / "fm-test", ["fm.c"], [])
+subprocess.run([WORK / "fm-test"], check=True)
 if not docker_image() or not any(path.exists() for path in apps):
     print("Skipped: needs Docker with the image", emulator.DOCKER, "and ./compile-app.sh")
     sys.exit(0)
@@ -96,11 +97,11 @@ BASE = Run(WORK, first_start(last_dump("flash"), WORK), [(5000, "off")], "first"
 def installation() -> None:
     cable = Cable(WORK, BASE, name="install")
     done = install(cable)
-    check("nothing installed yet", done.returncode == 0 and "0 apps, 384 KB free of 384" in done.stdout, done.stdout + done.stderr)
+    check("nothing installed yet", done.returncode == 0 and "0 apps, 516 KB free of 516" in done.stdout, done.stdout + done.stderr)
     done = install(cable, APPS / "Snake.app", APPS / "Tetris.app", APPS / "BadApple.app")
-    check("three apps installed", done.returncode == 0 and "3 apps, 180 KB free" in done.stdout, done.stdout[-300:] + done.stderr)
+    check("three apps installed", done.returncode == 0 and "3 apps, 312 KB free" in done.stdout, done.stdout[-300:] + done.stderr)
     done = install(cable, APPS / "Snake.app")
-    check("same app again: updated, no more room taken", "Updated: Snake" in done.stdout and "3 apps, 180 KB free" in done.stdout, done.stdout[-300:])
+    check("same app again: updated, no more room taken", "Updated: Snake" in done.stdout and "3 apps, 312 KB free" in done.stdout, done.stdout[-300:])
     done = install(cable, APPS / "APRS.app")
     check("APRS installed", done.returncode == 0 and "Installed: APRS" in done.stdout, done.stdout[-300:] + done.stderr)
     install(cable, "--remove", "APRS")
@@ -113,7 +114,7 @@ def installation() -> None:
     done = install(cable, blocked)
     check("app of the UV-K1's chip refused", done.returncode == 1 and "registers of the UV-K1's chip" in done.stderr, done.stderr)
     done = install(cable, "--remove", "Bad Apple")
-    check("app removed, all its room is back", done.returncode == 0 and "2 apps, 368 KB free" in done.stdout, done.stdout[-300:] + done.stderr)
+    check("app removed, all its room is back", done.returncode == 0 and "2 apps, 500 KB free" in done.stdout, done.stdout[-300:] + done.stderr)
     touched = changed(BASE, cable.unplug())
     check("only 4 pages of the pool changed", len(touched) == 4 and all(POOL <= a < JOURNAL for a in touched), str([hex(a) for a in touched]))
 
@@ -138,24 +139,73 @@ def late_answers() -> None:
 
 def foreign_pages() -> None:
     foreign = bytearray(BASE)
-    for page in (0, 3, 95):
+    for page in (0, 3, PAGES - 1):
         foreign[POOL + page * PAGE + 100] = 0
     after, done = installed(bytes(foreign), APPS / "Snake.app", APPS / "Tetris.app")
     check("pages that are not ours are left alone", done.returncode == 0 and "3 pages hold data that is not ours" in done.stdout
-          and changed(bytes(foreign), after) == {POOL + p * PAGE for p in (1, 2, 93, 94)}, done.stdout[-300:] + done.stderr)
+          and changed(bytes(foreign), after) == {POOL + p * PAGE for p in (1, 2, PAGES - 3, PAGES - 2)}, done.stdout[-300:] + done.stderr)
+    # The radio only looks for apps in the first pages: the others cannot hold a header
+    foreign = bytearray(BASE)
+    for page in range(tool.APP_SLOT_COUNT):
+        foreign[POOL + page * PAGE + 100] = 0
+    after, done = installed(bytes(foreign), APPS / "Snake.app", name="no-header-page")
+    check("no page left for a header: refused", done.returncode == 1 and "no room for Snake" in done.stderr
+          and not changed(bytes(foreign), after), done.stdout[-300:] + done.stderr)
 
 
 def fm_radio() -> None:
     """Broadcast FM only runs when this firmware was compiled with the FM radio."""
-    if not (APPS / "BroadcastFM.app").exists():
-        print("Skipped: ./compile-app.sh fm for the optional FM test")
-        return
     after, done = installed(BASE, APPS / "BroadcastFM.app", name="fm-capability")
     if FM:
         check("Broadcast FM installed", done.returncode == 0, done.stderr)
+        if "ENABLE_FMRADIO_EMBEDDED" not in features():
+            keys = [(3500, "key", "F"), (3800, "key", "0")]
+            digits = [(5500 + i * 350, "key", digit) for i, digit in enumerate("975")]
+            run = Run(WORK, after, [*keys, *digits, (7000, "shot", "fm"), (7300, "key", "EXIT"), (8500, "off")], "fm-save")
+            at = directory(run.flash)[1][11] * PAGE
+            freq = struct.unpack_from("<H", merged(run.flash[at:at + PAGE]), 0x20)[0]
+            again = Run(WORK, run.flash, [*keys, (7000, "shot", "fm"), (7300, "off")], "fm-load")
+            check("Broadcast FM remembers 97.5 MHz across restarts", freq == 975 and run.shots == again.shots, str(freq))
     else:
         check("Broadcast FM refused without the FM radio, and nothing is left of it", done.returncode == 1
               and "needs the FM radio" in done.stderr and not changed(BASE, after), done.stderr)
+
+
+def shortcuts() -> None:
+    """Read the slot actually launched from the journal, including after relocation."""
+    targets = {"5": "Spectrum"}
+    if FM and "ENABLE_FMRADIO_EMBEDDED" not in features():
+        targets["0"] = "BroadcastFM"
+    if "ENABLE_SPECTRUM" in features():
+        del targets["5"]
+    if not targets:
+        return
+    files = [APPS / (app + ".app") for app in targets.values()]
+    for label, flash in (("absent", FLASH), ("first", installed(BASE, *files, name="first-slots")[0]),
+                         ("moved", installed(FLASH, *reversed(files), name="other-slots")[0])):
+        for key, app in targets.items():
+            header = tool.File(APPS / (app + ".app")).header[:36]
+            slots = [slot for slot in range(PAGES) if flash[POOL + slot * PAGE:POOL + slot * PAGE + 36] == header]
+            for long_press in ([False, True] if key == "0" else [False]):
+                shortcut = "long-0" if long_press else "F+" + key
+                keys = [(3500, "key", "0", 1200)] if long_press else [(3500, "key", "F"), (3800, "key", key)]
+                run = Run(WORK, flash, [*keys, (6200, "key", "EXIT"), (7500, "off")], f"{label}-{shortcut}")
+                slot = run.flash[JOURNAL + 4]
+                ok = slot == 255 and not slots if label == "absent" else slots == [slot]
+                check(f"{shortcut} / {app} ({label})", ok and not run.crashes and run.code == SWITCHED_OFF,
+                      f"slots={slots}, launched={slot} {run.log}")
+
+
+def spectrum_conversion() -> None:
+    if "ENABLE_SPECTRUM" in features():
+        return
+    flash, done = installed(BASE, APPS / "Spectrum.app", name="install-sweep")
+    keys = [(3300 + i * 400, "key", digit) for i, digit in enumerate("650000")]
+    run = Run(WORK, flash, [*keys, (6800, "key", "F"), (7100, "key", "5"), (9000, "off")], "sweep", BUS="1")
+    # REG_39 is the upper word of RX0. The whole sweep should stay near 150 MHz.
+    high = [int(word) for t, word in re.findall(r"bus: (\d+) ms, chip 0 57=(\d+)", run.log) if int(t) > 7500]
+    check("Spectrum at 650 MHz sweeps the IF", not done.returncode and not run.crashes and len(high) > 10
+          and all(14000000 < word << 16 < 16000000 for word in high), str(high[:10]))
 
 
 def games() -> None:
@@ -218,6 +268,12 @@ def one_by_one(path: Path):
             (16000, "key", "EXIT", 1500), (19000, "off")]
     run = play(flash, f"all-{path.stem}", keys)
     outside = {a for a in changed(flash, run.flash) if a < POOL}
+    if path.stem == "BroadcastFM":
+        # Only the FM selection and 48 channels of the active settings sector.
+        at = directory(flash)[1][11] * PAGE
+        before, after = (merged(image[at:at + PAGE]) for image in (flash, run.flash))
+        if before[:0x20] == after[:0x20] and before[0x88:] == after[0x88:]:
+            outside.discard(at)
     if run.shots["start"] == run.shots["menu"]:
         return path.stem, run, "comes back to the menu at once"
     return path.stem, run, "" if run.code == SWITCHED_OFF and not run.crashes and not outside else f"{run.log} {[hex(a) for a in outside]}"
@@ -228,7 +284,8 @@ shots = []
 FLASH, _ = installed(BASE, APPS / "Snake.app", APPS / "Tetris.app")
 MAIN = Run(WORK, FLASH, [(4500, "shot", "main"), (5000, "off")], name="plain").shots["main"]
 with ThreadPoolExecutor(8) as threads:
-    groups = [threads.submit(group) for group in (installation, noise, late_answers, foreign_pages, fm_radio, games, resume, crashes, power_cuts)]
+    groups = [threads.submit(group) for group in (installation, noise, late_answers, foreign_pages, fm_radio,
+                                                  shortcuts, spectrum_conversion, games, resume, crashes, power_cuts)]
     done = list(threads.map(one_by_one, apps))
     for group in groups:
         group.result()

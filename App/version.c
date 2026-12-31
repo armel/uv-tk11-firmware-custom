@@ -1,3 +1,4 @@
+#include "driver/flash_layout.h"
 
 #ifdef VERSION_STRING
     #define VER     " "VERSION_STRING
@@ -15,5 +16,8 @@
 #else
     const char Version[]      = AUTHOR_STRING VER;
 #endif
+
+/* Nothing here uses it: the tools look for it in the image. Kept by Core/ap8048.ld. */
+__attribute__((used, section(".layout_mark"))) const char LayoutMark[] = LAYOUT_MARK;
 
 const char UART_Version[] = "UV-K5 Firmware, " AUTHOR_STRING VER "\r\n";

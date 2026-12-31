@@ -58,6 +58,9 @@ uint32_t SCHEDULER_GetTick10ms(void)
 static void SCHEDULER_Tick10ms(void)
 {
     gGlobalSysTickCounter++;
+#ifdef ENABLE_UART
+    UART_PttTick10ms();
+#endif
     
     gNextTimeslice = true;
 

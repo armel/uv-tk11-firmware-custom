@@ -22,7 +22,7 @@
 #include "misc.h"
 
 // ---------------------------------------------------------------------------
-// Bit-banged I2C: SCL B9, SDA B8, external 10K pull-ups.
+// Bit-banged I2C: SCL B9, SDA B8. Allow SDA time to rise when released.
 //
 // Both lines are also keypad columns (driver/keyboard.c). Everything here runs
 // in the main loop, like the keypad scan, so the two never overlap, and both
@@ -36,7 +36,7 @@
 
 static inline void I2C_Delay(void)
 {
-    SYSTICK_DelayUs(2);
+    SYSTICK_DelayUs(5);
 }
 
 static inline void SCL_Write(uint32_t Level)
@@ -114,12 +114,12 @@ static bool I2C_ReadBit(void)
     return bit;
 }
 
-static void I2C_WriteByte(uint8_t Data)
+static bool I2C_WriteByte(uint8_t Data)
 {
     for (unsigned int i = 0; i < 8; i++, Data <<= 1)
         I2C_WriteBit(Data & 0x80);
 
-    I2C_ReadBit();  // acknowledge: nothing useful to do without it
+    return !I2C_ReadBit();  // ACK is active low
 }
 
 static uint8_t I2C_ReadByte(bool Last)
@@ -170,37 +170,45 @@ static const RegisterValue_t RDA_InitTable[] =
 
 static bool gIsPowered;
 static bool gIsMuted;
+static bool gTuneAccepted;
 
-static void RDA_WriteRegister(uint8_t Register, uint16_t Value)
+// A missing receiver leaves SDA high. Always finish with STOP to return
+// the pins to the keypad, including after a NACK partway through a word.
+static bool RDA_Transfer(uint8_t Register, uint16_t *value, bool read)
 {
-    I2C_Start();
-    I2C_WriteByte(RDA_ADDRESS);
-    I2C_WriteByte(Register);
-    I2C_WriteByte(Value >> 8);
-    I2C_WriteByte(Value & 0xFF);
-    I2C_Stop();
+    for (unsigned attempt = 0; attempt < 2; attempt++)
+    {
+        I2C_Start();
+        bool ok = I2C_WriteByte(RDA_ADDRESS) && I2C_WriteByte(Register);
+        if (ok && read)
+        {
+            I2C_Start();
+            ok = I2C_WriteByte(RDA_ADDRESS | 1u);
+            if (ok)
+            {
+                *value = I2C_ReadByte(false) << 8;
+                *value |= I2C_ReadByte(true);
+                ok = *value != 0xFFFFu;  // impossible for either status register
+            }
+        }
+        else if (ok)
+            ok = I2C_WriteByte(*value >> 8) && I2C_WriteByte(*value & 0xFF);
+        I2C_Stop();
+        if (ok)
+            return true;
+    }
+    return false;
 }
 
-static uint16_t RDA_ReadRegister(uint8_t Register)
+static bool RDA_WriteRegister(uint8_t Register, uint16_t Value)
 {
-    uint16_t value;
-
-    I2C_Start();
-    I2C_WriteByte(RDA_ADDRESS);
-    I2C_WriteByte(Register);
-    I2C_Start();
-    I2C_WriteByte(RDA_ADDRESS | 1u);
-    value  = I2C_ReadByte(false) << 8;
-    value |= I2C_ReadByte(true);
-    I2C_Stop();
-
-    return value;
+    return RDA_Transfer(Register, &Value, false);
 }
 
-static void RDA_WriteControl(void)
+static bool RDA_WriteControl(void)
 {
     // gMute is the user's mute (ACTION_Mute), gIsMuted the one of the beeps
-    RDA_WriteRegister(0x02, REG_02_HIGH_Z_OFF | REG_02_MONO | REG_02_POWER_UP |
+    return RDA_WriteRegister(0x02, REG_02_HIGH_Z_OFF | REG_02_MONO | REG_02_POWER_UP |
 #ifdef ENABLE_FEAT_F4HWN
         ((gMute || gIsMuted) ? 0 : REG_02_UNMUTE));
 #else
@@ -210,33 +218,38 @@ static void RDA_WriteControl(void)
 
 void BK1080_Init0(void)
 {
-    BK1080_Init(0, 0);
+    RDA_WriteRegister(0x02, 0x0000);
+    gIsPowered = false;
+    gTuneAccepted = false;
 }
 
 void BK1080_Init(uint16_t freq, uint8_t band)
 {
     if (freq == 0)
     {
-        RDA_WriteRegister(0x02, 0x0000);
-        gIsPowered = false;
+        BK1080_Init0();
         return;
     }
 
     if (!gIsPowered)
     {
-        RDA_WriteRegister(0x02, REG_02_SOFT_RESET);
+        if (!RDA_WriteRegister(0x02, REG_02_SOFT_RESET))
+            return;
         SYSTEM_DelayMs(60);
-        RDA_WriteRegister(0x02, REG_02_HIGH_Z_OFF | REG_02_UNMUTE | REG_02_POWER_UP);
+        if (!RDA_WriteRegister(0x02, REG_02_HIGH_Z_OFF | REG_02_POWER_UP))
+            return;
         SYSTEM_DelayMs(600);    // crystal start-up
 
         for (unsigned int i = 0; i < ARRAY_SIZE(RDA_InitTable); i++)
-            RDA_WriteRegister(RDA_InitTable[i].Register, RDA_InitTable[i].Value);
-
-        gIsPowered = true;
+            if (!RDA_WriteRegister(RDA_InitTable[i].Register, RDA_InitTable[i].Value))
+            {
+                BK1080_Init0();
+                return;
+            }
     }
 
     gIsMuted = false;
-    RDA_WriteControl();
+    gIsPowered = RDA_WriteControl();
     BK1080_SetFrequency(freq, band);
 }
 
@@ -245,7 +258,7 @@ void BK1080_Mute(bool Mute)
     gIsMuted = Mute;
 
     if (gIsPowered)
-        RDA_WriteControl();
+        gIsPowered = RDA_WriteControl();
 }
 
 void BK1080_SetFrequency(uint16_t frequency, uint8_t band)
@@ -272,16 +285,15 @@ void BK1080_SetFrequency(uint16_t frequency, uint8_t band)
     }
 
     // Channel spacing 100 kHz
-    RDA_WriteRegister(0x03, ((frequency - base) << 6) | REG_03_TUNE | (select << 2));
+    gTuneAccepted = RDA_WriteRegister(0x03, ((frequency - base) << 6) | REG_03_TUNE | (select << 2));
 }
 
 bool BK1080_IsStation(void)
 {
-    if (!(RDA_ReadRegister(0x0A) & REG_0A_TUNED))
-        return false;
-
-    const uint16_t status = RDA_ReadRegister(0x0B);
-    return (status & REG_0B_STATION) && REG_0B_RSSI(status) >= RSSI_STATION_MIN;
+    uint16_t status;
+    return gIsPowered && gTuneAccepted && RDA_Transfer(0x0A, &status, true) && (status & REG_0A_TUNED) &&
+           RDA_Transfer(0x0B, &status, true) && (status & REG_0B_STATION) &&
+           REG_0B_RSSI(status) >= RSSI_STATION_MIN;
 }
 
 uint16_t BK1080_GetFreqLoLimit(uint8_t band)
