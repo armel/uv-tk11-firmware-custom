@@ -8,6 +8,7 @@
 **F4HWN Edition Fusion v8.0.2 for the TK11 is experimental.** It is made for
 radios with a **4.x to 8.x bootloader**. Only 5.x and 6.x have been tried, on one
 radio each. See [what has been tested](#checks) for the limits of those results.
+Some 4.x radios use [an older update protocol](#4x-bootloaders).
 
 This project brings the [UV-K1 and UV-K5 V3 firmware](https://github.com/armel/uv-k1-k5v3-firmware-custom)
 to the TK11. The port uses the TK11's two physical PTT buttons, its BK4829 radio
@@ -549,6 +550,17 @@ through [UV Studio](https://armel.github.io/uvstudio/#apps). For example,
 for every TK11 bootloader listed above. **Use the TK11 image.** The UV-K1 and
 UV-K10 Pro builds have the same filename and are incompatible with the TK11.
 
+### 4.x bootloaders
+
+The 4.00.03 bootloader speaks an older update protocol, which
+[@troilus](https://github.com/armel/uv-tk11-firmware-custom/issues/1) described after
+flashing Fusion v8.0.0 with it. UV Studio and `flash.py` ask a 4.x bootloader in both
+ways before they write anything, and stop if none is answered. This has only been tried
+on a simulated radio so far. Reports are welcome, with the version of the bootloader.
+
+The factory restore of UV Studio does not write its original firmware to these radios:
+it was never tried on them. Keep the official file made for yours.
+
 ## Calibration and backups
 
 Use UV Studio while the radio is running Fusion in normal mode. Keep the
@@ -665,6 +677,7 @@ reports from radios with a 5.x and a 6.x bootloader.
 - [Mikhail, @fagci](https://github.com/fagci/tk11-fw) for the spectrum analyzer
   and TK11 research, and [@Daniel-Mor](https://github.com/Daniel-Mor) for his
   [work on the 5.x bootloader](https://github.com/fagci/tk11-fw/issues/2).
+- [@troilus](https://github.com/troilus) for the update protocol of the 4.00.03 bootloader.
 - Quansheng for technical information on the TK11.
 
 

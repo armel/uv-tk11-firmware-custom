@@ -129,9 +129,9 @@ tk11/flash/.venv/bin/python tk11/archive/analysis/compare_radio.py -p /dev/cu.us
 | --- | --- |
 | `test_layout.py` | The flash layout: same zones, limits and layout number in the firmware, the tools and the docs, free in the dump, respected by the storage driver. The move of the settings of an earlier build, with a power cut at every write. The log of the VFOs and settings: power cuts, writes that fail, an older firmware in between |
 | `test_serial.py` | All the tools of `tools/` that use the serial port, against a fake radio: noisy line, power cuts, refusals |
-| `test_boot_version.py` | `tk11/tools/boot_version.py` and `tk11/tools/boot_connect.py`, against a fake bootloader; the first must never send anything, the second only connection requests |
+| `test_boot_version.py` | `tk11/tools/boot_version.py` and `tk11/tools/boot_connect.py`, against a fake bootloader; the first must never send anything, the second only connection requests, in both protocols for a 4.x |
 | `test_serial_speed.py` | `tk11/tools/serial_speed.py`, against fake radios with a right, slow or fast oscillator, and a silent one, and its timing of long answers; it must only send the identification request and flash reads |
-| `test_flash.py` | `tk11/flash/flash.py`, against fake 4.x to 8.x bootloaders that follow the code of the real 5.x and 6.x ones: plain and encrypted images, lost replies, and the refusal, before anything is sent, of damaged images and of those with another flash layout |
+| `test_flash.py` | `tk11/flash/flash.py`, against fake 4.x to 8.x bootloaders that follow the code of the real 5.x and 6.x ones, and a fake 4.00.03 that follows the description of its older protocol: plain and encrypted images, lost replies, and the refusal, before anything is sent, of damaged images and of those with another flash layout |
 | `test_code_key.py` | `tk11/tools/code_key.py`, the encryption of the 5.x programs, with the official firmware |
 | `test_check_signature.py` | `tk11/archive/analysis/check_signature.py`, against a fake bootloader: reads the chip number, judges a forged signature, and sends nothing. Needs the official firmware |
 | `test_squelch.py` | The factory squelch, with the calibration of two radios, compared with the real function of the official firmware, then with damaged data |

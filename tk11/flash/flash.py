@@ -6,8 +6,9 @@
 
 It takes an image of this project, or an official .bin file of Quansheng, and reads the
 version of the bootloader: the 4.x and 5.x ones need an encrypted program (see
-tk11/tools/code_key.py), the 6.x to 8.x ones a plain one. 5.x and 6.x were tried on real radios. It converts the image when it can, and sends nothing when the
-file does not suit the radio.
+tk11/tools/code_key.py), the 6.x to 8.x ones a plain one. 5.x and 6.x were tried on real
+radios. It converts the image when it can, and sends nothing when the file does not suit
+the radio.
 
 What the bootloader does was read in the copies of its code that dump_flash.py made. The
 versions 5.00.01 and 6.00.01 are the same but for their number:
@@ -17,6 +18,11 @@ versions 5.00.01 and 6.00.01 are the same but for their number:
     other, then ignores all of them until the next connection;
   - each block is decrypted with the end of the one before. Sending one twice would write
     a damaged program: when an answer is lost, everything starts again from block 0.
+
+A 4.00.03 speaks an older protocol, described by troilus, who flashed a radio with it
+(https://github.com/armel/uv-tk11-firmware-custom/issues/1): a shorter connection, without a
+key, and blocks that are not encrypted again. Which other 4.x speak it is not known. So a 4.x
+is asked in both ways, and a connection changes nothing in the radio.
 
 The bootloader is never written: a radio that was interrupted only has to be flashed again.
 """
@@ -54,6 +60,10 @@ WANTED = {4: "encrypted", 5: "encrypted", 6: "plain", 7: "plain", 8: "plain"}
 
 # Messages: the type, the length of the rest, then the rest
 READY, CONNECT, CONNECTED, DATA, WRITTEN, RESTART = 504, 528, 530, 505, 506, 1501
+
+# The older protocol of some 4.x bootloaders
+OLDER_MARK = struct.pack("<I", 0x1234)
+OLDER_KNOWN = "4.00.03"     # was flashed with it: no need for an answer to the connection
 
 # In the bootloader, at 0x3AF0: AES key, then what the random code of the radio is combined with
 KEYS = [bytes.fromhex(line) for line in (
@@ -209,6 +219,7 @@ def find_port() -> str:
 class Bootloader:
     def __init__(self, port):
         self.port, self.waiting, self.version = port, bytearray(), b""
+        self.older = None       # the protocol, once it is known
 
     def send(self, kind: int, data: bytes = b"") -> None:
         message = struct.pack("<HH", kind, len(data)) + data
@@ -230,11 +241,21 @@ class Bootloader:
         if message is None:
             raise FlashError("No bootloader heard. Hold PTT while switching the radio on, and push the plug fully in.")
         self.version = message[20:36]
-        return self.version.split(b"\0")[0].decode("ascii", "replace")
+        self.name = self.version.split(b"\0")[0].decode("ascii", "replace")
+        return self.name
+
+    def connect_older(self) -> bool:
+        """What the answer holds is not known: having one is enough."""
+        self.send(CONNECT, OLDER_MARK + self.version)
+        return self.receive(CONNECTED, 4, 1) is not None
 
     def connect(self) -> None:
-        """Agrees on a key. Does not change anything in the radio."""
-        for _ in range(5):
+        """Agrees on a key, if this bootloader wants one. Does not change anything in the radio."""
+        if self.older:
+            self.connect_older()
+            return
+        unsure, answers = self.older is None and self.name.startswith("4."), 0
+        for _ in range(3 if unsure else 5):
             self.mark, key = random.randbytes(4), random.randrange(len(KEYS))
             self.send(CONNECT, self.mark + self.version + bytes([key, 0, 0, 0]))
             answer = self.receive(CONNECTED, 56, 2)
@@ -244,15 +265,29 @@ class Bootloader:
             if answer:
                 start = bytes(a ^ b for a, b in zip(KEYS[key][16:], answer[24:40]))
                 self.cipher = AES.new(KEYS[key][:16], AES.MODE_CBC, start)
+                self.older = False
                 return
+            # Twice, and never in the usual way: an answer that comes late is not enough
+            if unsure and self.connect_older():
+                answers += 1
+                if answers == 2:
+                    self.older = True
+                    return
+        if unsure and self.name == OLDER_KNOWN:
+            self.older = True
+            return
         raise FlashError("The bootloader does not answer. Nothing was sent: the radio still has its program.")
 
     def write(self, data: bytes, progress: Progress) -> None:
         total, number = len(data) // BLOCK, random.randrange(1, 1 << 32)
         for index in range(total):
             progress.show(index)
-            block = self.cipher.encrypt(data[index * BLOCK:(index + 1) * BLOCK])
-            self.send(DATA, struct.pack("<IHHHBB", number, index, total, BLOCK, self.version[0], 0) + self.mark + block)
+            block = data[index * BLOCK:(index + 1) * BLOCK]
+            if self.older:
+                self.send(DATA, struct.pack("<IHHHxx", number, index, total, BLOCK) + block)
+            else:
+                self.send(DATA, struct.pack("<IHHHBB", number, index, total, BLOCK, self.version[0], 0) + self.mark +
+                          self.cipher.encrypt(block))
             answer = self.receive(WRITTEN, 12, 3 if index else ERASING)
             if answer is None or answer[10] or struct.unpack_from("<IH", answer, 4) != (number, index):
                 raise Interrupted(f"block {index + 1} of {total}: {'refused' if answer else 'no answer'}")
@@ -273,7 +308,7 @@ def flash(port_name: str, program: Program, wait: float, raw: bool) -> None:
         started = time.monotonic()
         for attempt in range(1, TRIES + 1):
             boot.connect()
-            say("🤝 Connected, with a new key")
+            say("🤝 Connected, with the older protocol" if boot.older else "🤝 Connected, with a new key")
             say(f"✍️  Writing {total} blocks of {BLOCK} bytes. Do not touch the cable or the radio")
             progress = Progress(total)
             try:
@@ -289,7 +324,8 @@ def flash(port_name: str, program: Program, wait: float, raw: bool) -> None:
         progress.stop()
         spent = time.monotonic() - started
         say("🔄 Restarting the radio")
-        boot.send(RESTART)
+        if not boot.older:      # with the older protocol, it restarts by itself
+            boot.send(RESTART)
         port.flush()
         time.sleep(1)
 

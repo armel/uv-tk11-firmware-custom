@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import tty
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -47,7 +48,7 @@ def listen(chunks: list) -> tuple:
     return tool.wait(), output, silent
 
 
-def connect(answers_from: int) -> tuple:
+def connect(answers_from: int, beacon: bytes, size: int) -> tuple:
     """The fake answers from this request on; returns the code, the output and what it received."""
     radio, port = pty.openpty()
     tty.setraw(port)
@@ -56,17 +57,20 @@ def connect(answers_from: int) -> tuple:
     waiting, received = bytearray(), []
     while tool.poll() is None:
         if len(received) < answers_from:
-            os.write(radio, V5)
+            os.write(radio, beacon)
         if select.select([radio], [], [], 0.2)[0]:
             waiting += os.read(radio, 1024)
         for message, crc in frames(waiting):
             received.append((struct.unpack_from("<HH", message), message[8:24].rstrip(b"\0"), crc == crc16(message)))
             if len(received) == answers_from:
-                os.write(radio, V5 + frame(struct.pack("<HH", 530, 52) + bytes(52)))
+                os.write(radio, beacon + frame(struct.pack("<HH", 530, size) + bytes(size)))
     return tool.returncode, tool.stdout.read(), received
 
 
 V5, V6 = frame(ready(b"5.00.01"), False), frame(ready(b"6.00.01"))
+RAW4 = b"4.00.03\0\x02\xff\xa5\x01\xff\x01\xff\x01"       # what follows the version is not zero
+V4 = frame(ready(RAW4), False)
+USUAL, OLDER = ((528, 24), b"4.00.03", True), ((528, 20), RAW4, True)
 CASES = {
     "5.x, in pieces after noise": ([b"\0junk\xab", V5[:9], V5[9:], V5, V5], 0, "checksum: none"),
     "6.x, with a checksum": ([V6] * 3, 0, "checksum: good"),
@@ -76,19 +80,34 @@ CASES = {
     "nothing": ([], 1, "Nothing received"),
 }
 
+usual = ((528, 24), b"5.00.01", True)
+CONNECTIONS = {
+    "connection at once": (V5, 52, 0, [usual], "Request 1: ANSWERED"),
+    "connection at the third request": (V5, 52, 0, [usual] * 3, "Request 3: ANSWERED"),
+    "no connection": (V5, 52, 1, [usual] * 8, "never answered"),
+    "4.x, usual protocol": (V4, 52, 0, [USUAL], "Request 1: ANSWERED"),
+    "4.x, older protocol": (V4, 8, 0, [USUAL, OLDER], "Request 2 (older protocol): ANSWERED, 12 bytes"),
+    "4.x, no connection": (V4, 8, 1, [USUAL, OLDER] * 4, "never answered"),
+}
+
+
+def check(name: str) -> bool:
+    if name in CASES:
+        chunks, code, words = CASES[name]
+        got, output, good = listen(chunks)          # good: it sent nothing
+        received = None
+    else:
+        beacon, size, code, expected, words = CONNECTIONS[name]
+        got, output, received = connect(99 if code else len(expected), beacon, size)
+        good = received == expected
+    good = good and got == code and words in output
+    print("ok  " if good else "FAIL", name, "" if good else f"\n{got} {received}\n{output}")
+    return good
+
+
 if __name__ == "__main__":
-    failed = 0
-    for name, (chunks, code, words) in CASES.items():
-        got, output, silent = listen(chunks)
-        good = got == code and words in output and silent
-        failed += not good
-        print("ok  " if good else "FAIL", name, "" if good else f"\n{got} {silent}\n{output}")
-    for name, first, code, count, words in (("connection at once", 1, 0, 1, "Request 1: ANSWERED"),
-                                            ("connection at the third request", 3, 0, 3, "Request 3: ANSWERED"),
-                                            ("no connection", 99, 1, 8, "never answered")):
-        got, output, received = connect(first)
-        good = got == code and words in output and received == [((528, 24), b"5.00.01", True)] * count
-        failed += not good
-        print("ok  " if good else "FAIL", name, "" if good else f"\n{got} {received}\n{output}")
-    print(f"{failed} FAILED" if failed else "ALL GOOD", f"({len(CASES) + 3} tests)")
+    names = [*CASES, *CONNECTIONS]
+    with ThreadPoolExecutor() as pool:
+        failed = list(pool.map(check, names)).count(False)
+    print(f"{failed} FAILED" if failed else "ALL GOOD", f"({len(names)} tests)")
     sys.exit(bool(failed))

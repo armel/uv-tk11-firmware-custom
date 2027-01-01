@@ -3,6 +3,9 @@
 
 Its rules are those of the code of the 5.00.01 and 6.00.01 bootloaders, which only differ by
 their number. A 5.00.01 announces itself without a pause, also in front of its answers.
+The older protocol of a 4.00.03 follows its description in
+https://github.com/armel/uv-tk11-firmware-custom/issues/1, not a code that was read: these
+tests show that flash.py does what is described, not that a radio accepts it.
 
     tk11/flash/.venv/bin/python tk11/archive/tests/test_flash.py
 """
@@ -47,7 +50,7 @@ class Bootloader:
         self.mark, self.cipher, self.held = None, None, b""
         self.ready_for_blocks = False
         self.erased = self.refused = self.next = 0
-        self.image, self.restarted, self.heard = b"", False, 0
+        self.image, self.restarted, self.heard, self.older_heard = b"", False, 0, 0
 
     def ready(self) -> bytes:
         return frame(struct.pack("<HH16s16s", 504, 32, bytes(16), self.version))
@@ -57,6 +60,9 @@ class Bootloader:
         self.heard += 1
         if kind == 1501:
             self.restarted = True
+        if kind == 528 and len(message) < 28:
+            self.older_heard += 1
+            message += struct.pack("<H", crc16(message))    # what follows it in the memory of the radio
         if kind == 528 and message[8] in (self.version[0], ord("*")) and message[24] < 16 and not self.deaf:
             code, key = random.randbytes(16), KEYS[message[24]]
             self.mark, self.ready_for_blocks = message[4:8], True
@@ -90,6 +96,39 @@ class Bootloader:
     def refuse(self) -> bytes:
         self.refused += 1
         return frame(struct.pack("<HHIHBB", 506, 8, 0, 0, 1, self.version[0]))
+
+
+class Older(Bootloader):
+    """No key, shorter messages, and it restarts by itself. reply: the size of its answer to a connection."""
+    def __init__(self, version: bytes, reply: int | None, **faults):
+        super().__init__(version + b"\0\x02\xff\xa5\x01\xff\x01\xff\x01", 0.5, True, **faults)
+        self.reply = reply
+
+    def answer(self, message: bytes) -> bytes:
+        kind = struct.unpack_from("<H", message)[0]
+        self.heard += 1
+        if self.restarted:
+            return b""
+        if kind == 528 and message[4:] == struct.pack("<I", 0x1234) + self.version:
+            self.older_heard += 1
+            self.ready_for_blocks = True
+            return frame(struct.pack("<HH", 530, self.reply) + bytes(self.reply)) if self.reply else b""
+        if kind == 505 and len(message) == 272 and self.ready_for_blocks:
+            number, index, total, size, rest = struct.unpack_from("<IHHHH", message, 4)
+            if index == 0:
+                self.erased, self.image = self.erased + 1, b""
+            elif index != self.next:
+                self.ready_for_blocks = False
+                return self.refuse()
+            assert size == 256 and rest == 0
+            self.image += message[16:]
+            self.next = index + 1
+            self.restarted = self.next == total
+            if index in self.lost:
+                self.lost.discard(index)
+                return b""
+            return frame(struct.pack("<HHIHBB", 506, 8, number, index, 0, 0))
+        return b""
 
 
 def flash(boot: Bootloader, image: bytes, raw: bool, limit: float = 50) -> tuple:
@@ -159,6 +198,14 @@ CASES = {
     "two answers lost, 5.x": (old(lost=(3, 19)), ANY, True, ANY, 3),
     "connection answered late, 6.x": (new(late=True), ANY, True, ANY, 1),
     "connection answered late, 5.x": (old(late=True), ANY, True, ANY, 1),
+    "connection answered late, 4.x": (Bootloader(b"4.00.05", 0.012, True, late=True), PLAIN, False, ENCRYPTED, 1),
+    "no answer to the connection, 4.x": (Bootloader(b"4.00.05", 0.012, True, deaf=True), PLAIN, False, None, 0),
+    "older protocol, 4.00.03": (Older(b"4.00.03", 8), PLAIN, False, ENCRYPTED, 1),
+    "older protocol, 4.00.03, long answer": (Older(b"4.00.03", 52), PLAIN, False, ENCRYPTED, 1),
+    "older protocol, 4.00.03, silent": (Older(b"4.00.03", None), PLAIN, False, ENCRYPTED, 1),
+    "older protocol, 4.00.03, one answer lost": (Older(b"4.00.03", 8, lost=(7,)), PLAIN, False, ENCRYPTED, 2),
+    "older protocol, another 4.x": (Older(b"4.01.02", 8), PLAIN, False, ENCRYPTED, 1),
+    "older protocol, another 4.x, silent": (Older(b"4.01.02", None), PLAIN, False, None, 0),
 }
 # Same, but nothing at all may be sent, not even a request
 REFUSED = {
@@ -167,6 +214,7 @@ REFUSED = {
     "official 5.00.19, 6.x": (new(), OFFICIAL, False),
     "damaged Fusion, 6.x": (new(), DAMAGED, False),
     "damaged Fusion, 5.x": (old(), DAMAGED, False),
+    "Fusion as it is, 4.00.03": (Older(b"4.00.03", 8), PLAIN, True),
     "official 5.00.19, 8.x": (Bootloader(b"8.00.01", 0.2, False), OFFICIAL, False),
     "Fusion, unknown 3.x bootloader": (Bootloader(b"3.00.01", 0.2, False), PLAIN, False),
     "Fusion, unknown 9.x bootloader": (Bootloader(b"9.00.01", 0.2, False), PLAIN, False),
@@ -189,7 +237,7 @@ def check(name: str) -> bool:
         good = code == 0 and boot.image == expected and boot.erased == erased and boot.restarted
     else:
         good = code != 0 and not boot.erased and not boot.restarted and (name in CASES or not boot.heard)
-    good = good and "Traceback" not in output
+    good = good and "Traceback" not in output and (boot.version[:1] == b"4" or not boot.older_heard)
     print("ok  " if good else "FAIL", name,
           "" if good else f"\ncode {code}, erased {boot.erased} times, {len(boot.image)} bytes kept, "
           f"exact: {boot.image == expected}, refused {boot.refused}, heard {boot.heard}\n{output[-900:]}")
