@@ -54,10 +54,12 @@ void BOARD_GPIO_Init(void)
     BOARD_InitOutputC(13);      /* green LED */
     BOARD_InitOutputC(14);      /* torch */
 
-    /* A24 is the UART input: plain input with pull-up until UART_Init(). */
+    /* A24 is the UART input: plain input until UART_Init(). Its pull-up is on when
+     * both bits are 0, as after a reset, and stays on with the UART: the original
+     * firmware and the bootloader both leave it that way. */
     GpioBuartRxIoConfig(GPIO_RESTORE_TO_GENERAL_IO);
     AP8048_GPIO_BIT(GPIO_A_OE, 24) = 0;
-    AP8048_GPIO_BIT(GPIO_A_PU, 24) = 1;
+    AP8048_GPIO_BIT(GPIO_A_PU, 24) = 0;
     AP8048_GPIO_BIT(GPIO_A_PD, 24) = 0;
     AP8048_GPIO_BIT(GPIO_A_IE, 24) = 1;
 

@@ -39,17 +39,25 @@ void SystemInit(void)
 void SYSTEM_ConfigureClocks(void)
 {
     uint32_t primask;
+    uint32_t rc;
 
     ClkModuleEn(BUART_CLK_EN);
 
     if (ClkModuleClkSelGet() == 0u)
         return;     /* already on the RC oscillator: the UART divider is unknown, leave it */
 
-    /* BuartInit() derives its divider from 96 MHz while the DPLL runs. The RC
-     * clock is half of that: ask for twice the rate, before the switch. Once on
+    /* The RC oscillator is some percent away from 48 MHz, not the same on every
+     * radio: 3.5 % on a TK11(8), enough to lose most of the serial commands. The
+     * chip keeps its real frequency, to 1 %, as measured in factory. */
+    rc = RC48MHzTrimBy1MHz();
+    if (rc == 0u)
+        rc = SystemCoreClock;
+
+    /* BuartInit() derives its divider from 96 MHz while the DPLL runs: ask for
+     * the rate that gives the divider of the RC clock, before the switch. Once on
      * the RC clock BuartInit() would first calibrate it against the 32 kHz
      * crystal, which never returns on this board, so it must not be called. */
-    BuartInit(UART_BAUD_RATE * 2u, 8u, 0u, 1u);
+    BuartInit(UART_BAUD_RATE * 96000u / (rc / 1000u), 8u, 0u, 1u);
 
     primask = __get_PRIMASK();
     __disable_irq();

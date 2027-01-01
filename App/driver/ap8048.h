@@ -123,6 +123,7 @@ uint32_t ClkModuleDivGet(void);
 uint32_t ClkModuleClkSelGet(void);
 void     ClkSwitchDpllToRc(void);
 void     ClkDpllClose(void);
+uint32_t RC48MHzTrimBy1MHz(void);   // RC oscillator in Hz, measured in factory; 0 if unknown
 
 void     WdgDis(void);
 void     CacheInit(void);

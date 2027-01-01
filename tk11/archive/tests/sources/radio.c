@@ -248,7 +248,7 @@ static void watch(int s) { if (SCB->AIRCR == 0x05FA0004u) { SCB->AIRCR = 0; RADI
 
 /* ---- the rest of the chip ---- */
 void ClkDpllClose(void) {} uint32_t ClkModuleClkSelGet(void) { return 0; } void ClkModuleDivSet(uint32_t d) {} void ClkModuleEn(uint32_t m) {}
-void ClkModuleGateEn(uint32_t m) {} void ClkSwitchDpllToRc(void) {} void GpioBuartRxIoConfig(uint8_t c) {} void GpioBuartTxIoConfig(uint8_t c) {}
+void ClkModuleGateEn(uint32_t m) {} void ClkSwitchDpllToRc(void) {} uint32_t RC48MHzTrimBy1MHz(void) { return 0; } void GpioBuartRxIoConfig(uint8_t c) {} void GpioBuartTxIoConfig(uint8_t c) {}
 void GpioClrRegBits(uint8_t r, uint32_t g) {} void GpioSpimIoConfig(uint8_t c) {} void GpioSwIoConfig(uint8_t c) {}
 void Timer0Close(void) {} void Timer0IntClr(void) {} void Timer0Set(uint32_t u) {}
 void SarAdcGpioSel(uint8_t c) {} void SarAdcLdoinVolInit(void) {} void Timer1Close(void) {} void Timer1IntClr(void) {}
