@@ -5,7 +5,7 @@
 
 # F4HWN firmware port for the Quansheng TK11 using the AP8048 MCU
 
-**F4HWN Edition Fusion v8.0.1 for the TK11 is experimental.** It is made for
+**F4HWN Edition Fusion v8.0.2 for the TK11 is experimental.** It is made for
 radios with a **4.x to 8.x bootloader**. Only 5.x and 6.x have been tried, on one
 radio each. See [what has been tested](#checks) for the limits of those results.
 
@@ -183,8 +183,10 @@ expects a different position format that none of the included apps currently sen
 - `AprsAk` enables automatic message acknowledgements. With `AprsBn` enabled,
   **the radio continues transmitting beacons after you close the app**.
 
-Reception and transmission have both worked on a TK11. Background reception
-can still miss frames. A fixed FM channel without a receive tone or code lets
+Reception and transmission have both worked on a TK11. Two TK11s can read each
+other from Fusion v8.0.2 with APRS 0.6. Up to v8.0.1 a TK11 sent its frames 2 to
+3.5 % too fast. The sender needs both updates. Background reception can still
+miss frames. A fixed FM channel without a receive tone or code lets
 the modem keep listening across short squelch closures. A very weak station
 may require squelch 0 to be audible. The modem can still decode a frame with
 the speaker muted.
