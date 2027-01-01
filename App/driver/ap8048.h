@@ -69,7 +69,8 @@ typedef enum IRQn {
 #endif
 
 /* Core clock once SystemInit() has run. The later switch from the DPLL to the
- * internal RC oscillator (SYSTEM_ConfigureClocks) keeps the same frequency. */
+ * internal RC oscillator (SYSTEM_ConfigureClocks) only keeps it to some percent:
+ * 49.0 and 49.7 MHz on the two radios measured. See SYSTICK_SetClock(). */
 #define SystemCoreClock 48000000u
 
 /* Lowest priority with 3 priority bits. */

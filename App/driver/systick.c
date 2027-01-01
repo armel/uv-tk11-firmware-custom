@@ -27,6 +27,17 @@ void SYSTICK_Init(void)
 
     NVIC_SetPriority(SysTick_IRQn, 0);
 }
+void SYSTICK_SetClock(uint32_t Hz)
+{
+    const uint32_t load = (Hz + 500) / 1000 - 1;
+
+    // The count goes on: the new length starts with the next millisecond. Shorter, do not
+    // leave here with a count above it: whoever reads the phase takes VAL from LOAD.
+    SysTick->LOAD = load;
+    while (SysTick->VAL > load) {}
+
+    gTickMultiplier = (Hz + 500000) / 1000000;
+}
 void SYSTICK_DelayUs(uint32_t Delay)
 {
     const uint32_t ticks = Delay * gTickMultiplier;

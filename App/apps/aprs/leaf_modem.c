@@ -2,8 +2,8 @@
  * with the frame builder: constructing and sending never need two code loads. */
 #include "aprs_app.h"
 
-#define SYST_LOAD   (*(volatile uint32_t *)0xE000E014u)
-#define SYST_VAL    (*(volatile uint32_t *)0xE000E018u)
+/* Of cycles_48mhz, which the firmware keeps at 48 MHz: the clock of the TK11
+ * itself is some percent faster, and not the same on every radio. */
 #define CYC_PER_BIT (48000000u / 1200u)
 #define REG_51      0x51u
 #define REG_70      0x70u
@@ -15,20 +15,16 @@
 
 typedef struct __attribute__((may_alias)) {
     uint8_t space, ones;
-    uint32_t previous, cycles, next;
+    uint32_t next;
 } modem_state_t;
 
 _Static_assert(sizeof(modem_state_t) <= APRS_LEAF_STATE_MAX,
                "APRS modem state exceeds the shared leaf slot");
 #define m APRS_LEAF_STATE(modem_state_t)
 
-static uint32_t clock_cycles(void)
+static void wait_bit(void)
 {
-    const uint32_t value = SYST_VAL;
-    m.cycles += value <= m.previous ? m.previous - value
-                                    : m.previous + (SYST_LOAD + 1u - value);
-    m.previous = value;
-    return m.cycles;
+    while (app_cycles_before(aprs.A->cycles_48mhz(), m.next)) {}
 }
 
 static void tone(void)
@@ -44,7 +40,7 @@ static void tone(void)
 
 static void bit(uint8_t value)
 {
-    while ((int32_t)(clock_cycles() - m.next) < 0) {}
+    wait_bit();
     if (!value) { m.space ^= 1u; tone(); }
     m.next += CYC_PER_BIT;
 }
@@ -75,11 +71,11 @@ bool aprs_modem_send(void)
     A->bk_write(REG_51, 0u);
     A->tx_tone(1200u);
     m.space = 0u; m.ones = 0u; tone();
-    m.previous = SYST_VAL; m.cycles = 0u; m.next = CYC_PER_BIT;
+    m.next = A->cycles_48mhz() + CYC_PER_BIT;
     for (uint8_t i = 0u; i < TXDELAY_FLAGS; i++) byte(0x7Eu, false);
     for (uint8_t i = 0u; i < aprs.tx_len; i++) byte(frame[i], true);
     for (uint8_t i = 0u; i < TAIL_FLAGS; i++) byte(0x7Eu, false);
-    while ((int32_t)(clock_cycles() - m.next) < 0) {}
+    wait_bit();
     A->tx_mute(true);
     A->tx_end();
     if (aprs.tx_sent < 9999u) aprs.tx_sent++;

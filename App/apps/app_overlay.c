@@ -1260,7 +1260,8 @@ static void app_af_capture_close(void)
 }
 
 /* ---- API level 3: 48 MHz cycle clock ----
- * The core of the TK11 runs at 48 MHz too, but its SysTick counts milliseconds.
+ * The core of the TK11 is some percent away from 48 MHz. Its SysTick, set on the
+ * real frequency, counts true milliseconds: 48000 cycles each, for the apps.
  * Re-read the tick until it is stable around the SysTick read. A reload the
  * interrupt has not served yet leaves the tick one behind: then count it and
  * take a fresh, post-reload phase.
@@ -1288,7 +1289,8 @@ static uint32_t app_cycles_raw(void)
         val = SysTick->VAL;
         tick++;
     }
-    return tick * (SysTick->LOAD + 1u) + (SysTick->LOAD - val);
+    return tick * (APP_CYC_HZ / 1000u) +
+           (SysTick->LOAD - val) * (APP_CYC_HZ / 1000u) / (SysTick->LOAD + 1u);
 }
 
 static uint32_t app_cycles_48mhz(void)
@@ -1323,8 +1325,10 @@ static uint8_t app_tx_state(void)
  * RADIO_SetupRegisters() takes it back: at tx_end, or when the app returns. */
 static void app_tx_grant(bool on)
 {
-    if (on)
+    if (on) {
         app_af_capture_close();
+        SYSTEM_UpdateClock();   /* APRS counts its bits on it, and it moves with the temperature */
+    }
 #ifndef ENABLE_RX_ONLY
     BK4819_GrantTransmit(on && app_tx_state() == 0u);
 #else

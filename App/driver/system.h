@@ -26,6 +26,10 @@ void SystemInit(void);
  * harmonics do not fall into the receive bands, and sets the UART up. */
 void SYSTEM_ConfigureClocks(void);
 
+/* Measures the RC oscillator again, which moves with the temperature, and sets the
+ * SysTick on it. About 3 ms, interrupts on. */
+void SYSTEM_UpdateClock(void);
+
 void SYSTEM_DelayMs(uint32_t Delay);
 
 #endif

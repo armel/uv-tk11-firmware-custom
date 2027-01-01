@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 void SYSTICK_Init(void);
+void SYSTICK_SetClock(uint32_t Hz);     // the real frequency of the core, once known
 void SYSTICK_DelayUs(uint32_t Delay);
 
 #endif
