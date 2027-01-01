@@ -20,6 +20,10 @@
 
 #define UART_BAUD_RATE 38400u
 
+/* What the vendor library accepts for the RC oscillator, in Hz: 48 MHz +- 10 % */
+#define RC_MIN 43200000u
+#define RC_MAX 52800000u
+
 void SystemInit(void)
 {
     WdgDis();
@@ -47,27 +51,37 @@ void SYSTEM_ConfigureClocks(void)
         return;     /* already on the RC oscillator: the UART divider is unknown, leave it */
 
     /* The RC oscillator is some percent away from 48 MHz, not the same on every
-     * radio: 3.5 % on a TK11(8), enough to lose most of the serial commands. The
-     * chip keeps its real frequency, to 1 %, as measured in factory. */
+     * radio: 3.5 % on a TK11(8), enough to lose most of the serial commands. Some
+     * chips keep its real frequency, to 1 %, as measured in factory: a first value,
+     * in case the measure below gives nothing. */
     rc = RC48MHzTrimBy1MHz();
     if (rc == 0u)
         rc = SystemCoreClock;
 
     /* BuartInit() derives its divider from 96 MHz while the DPLL runs: ask for
-     * the rate that gives the divider of the RC clock, before the switch. Once on
-     * the RC clock BuartInit() would first calibrate it against the 32 kHz
-     * crystal, which never returns on this board, so it must not be called. */
+     * the rate that gives the divider of the RC clock, before the switch. */
     BuartInit(UART_BAUD_RATE * 96000u / (rc / 1000u), 8u, 0u, 1u);
 
     primask = __get_PRIMASK();
     __disable_irq();
     ClkSwitchDpllToRc();
     ClkModuleDivSet(1u);
-    ClkDpllClose();
     __set_PRIMASK(primask);
 
-    if (ClkModuleClkSelGet() != 0u)
+    /* Once on the RC clock, BuartInit() measures it against the 32 kHz crystal,
+     * the reference of the DPLL, as in the original firmware. The measure takes two
+     * periods of the crystal. Its time limit needs the SysTick: interrupts on, and
+     * tried once here, not to wait for it again in BuartInit(). */
+    if (ClkModuleClkSelGet() == 0u)
+    {
+        rc = ClkUseOsc32kCheckRc48m();
+        if (rc >= RC_MIN && rc <= RC_MAX)
+            BuartInit(UART_BAUD_RATE, 8u, 0u, 1u);
+    }
+    else
         BuartInit(UART_BAUD_RATE, 8u, 0u, 1u);  /* switch refused: still on the DPLL */
+
+    ClkDpllClose();
 }
 
 void SYSTEM_DelayMs(uint32_t Delay)

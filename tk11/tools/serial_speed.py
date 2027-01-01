@@ -4,7 +4,8 @@
 Fusion runs on the internal RC oscillator of the chip, whose frequency changes from one chip to
 another. Up to v8.0.0 it sets the port as if that were exactly 48 MHz, so the speed of the port
 changes too: too far from 38400 bauds, the computer and the radio no longer understand each
-other (3.5 % on a TK11(8): 10 answers out of 40). Later builds use the factory measure of the chip.
+other (3.5 % on a TK11(8): 10 answers out of 40). Since v8.0.1 it measures the oscillator against the
+32 kHz crystal when it starts: 0.1 % on a TK11(5) and a TK11(8).
 
 This tool asks the radio who it is and counts the answers, then times long answers (it reads
 the start of the flash memory and forgets it) to find the real speed of the radio. Nothing is

@@ -124,6 +124,7 @@ uint32_t ClkModuleClkSelGet(void);
 void     ClkSwitchDpllToRc(void);
 void     ClkDpllClose(void);
 uint32_t RC48MHzTrimBy1MHz(void);   // RC oscillator in Hz, measured in factory; 0 if unknown
+uint32_t ClkUseOsc32kCheckRc48m(void);  // the same, measured now; 0 after 1 s without the crystal
 
 void     WdgDis(void);
 void     CacheInit(void);
