@@ -566,6 +566,9 @@ if __name__ == "__main__":
     never[0x0B0000:0x1FC000] = b"\xff" * (0x1FC000 - 0x0B0000)
     startup(bytes(never), WORK / "blank.bin")
     BLANK = settled((WORK / "blank.bin").read_bytes())
+    # The dump may come from an earlier version: at its first start, the firmware then resets the locks, SetKey and SetInv
+    startup(REAL, WORK / "real.bin")
+    REAL = settled((WORK / "real.bin").read_bytes())
     STARTED = {flash: startup(flash) for flash in (REAL, BLANK)}
 
     print(f"Driver: {DRIVER.name}")
