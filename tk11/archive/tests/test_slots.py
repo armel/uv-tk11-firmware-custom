@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 import test_multiboot as mb
-from common import ROOT, last_dump
+from common import ROOT, VERSION, last_dump
 from emulator import RESTARTED, Cable, build
 
 WORK = mb.WORK
@@ -53,7 +53,7 @@ def whole_path(radio: mb.Radio) -> str:
     before = radio.flash = radio.adopted
     first, output, again = session(radio, f"path{radio.boot5}", (), ("--install", 1, IMAGE), ())
     expect(first, "exit 0", "✅ M  Fusion", "runs", "1  empty", "Config in use: M")
-    expect(output, "exit 0", "🎉 Slot 1: Fusion v8.0.0", "✅ 1  Fusion           v8.0.0", "✅ M")
+    expect(output, "exit 0", f"🎉 Slot 1: Fusion {VERSION}", f"✅ 1  Fusion           {VERSION}", "✅ M")
     expect(again, "exit 0", "✅ 1  Fusion")
     assert "comparing" not in output
     assert mb.changed(before, radio.flash) <= {"state", "slot 1", "config M"}, mb.changed(before, radio.flash)

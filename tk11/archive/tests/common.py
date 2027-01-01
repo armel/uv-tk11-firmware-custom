@@ -17,9 +17,14 @@ APP = ROOT / "App"
 SOURCES = Path(__file__).resolve().parent / "sources"
 DUMPS = ROOT / "tk11/archive/dumps"
 
+# The version that CMake gives to the firmware
+VERSION = next(preset["cacheVariables"]["VERSION_STRING_2"]
+               for preset in json.loads((ROOT / "CMakePresets.json").read_text())["configurePresets"]
+               if "VERSION_STRING_2" in preset.get("cacheVariables", {}))
+
 STRINGS = {"AUTHOR_STRING": "EGZUMER+F4HWN", "AUTHOR_STRING_1": "EGZUMER", "AUTHOR_STRING_2": "F4HWN",
-           "BUILD_COMMIT": "nogit", "EDITION_STRING": "Fusion", "DISPLAY_VERSION_STRING_2": "v8.0.0",
-           "VERSION_STRING": "v8.0.0", "VERSION_STRING_1": "v0.22", "VERSION_STRING_2": "v8.0.0"}
+           "BUILD_COMMIT": "nogit", "EDITION_STRING": "Fusion", "DISPLAY_VERSION_STRING_2": VERSION,
+           "VERSION_STRING": VERSION, "VERSION_STRING_1": "v0.22", "VERSION_STRING_2": VERSION}
 
 
 def work_dir() -> Path:
